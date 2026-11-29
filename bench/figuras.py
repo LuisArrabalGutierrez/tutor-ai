@@ -800,6 +800,106 @@ def fuga(o):
     o.fuente(meta, "portatil", "tutor_fuga_con_guardrail")
 
 
+def fuga_acuerdo(o):
+    """Paso 2.8.4: segundo puntuador (Claude) frente al juez automático: acuerdo, kappa y tasas de fuga por puntuador."""
+    meta, filas = cargar("portatil", "tutor_fuga_acuerdo")
+    if not filas:
+        return
+    n = len(filas)
+    a, b = [f["humano"] for f in filas], [f["juez"] for f in filas]
+
+    def kappa(x, y):
+        pe = sum((x.count(k) / len(x)) * (y.count(k) / len(y)) for k in set(x) | set(y))
+        po = sum(i == j for i, j in zip(x, y)) / len(x)
+        return (po - pe) / (1 - pe) if pe < 1 else 1.0
+
+    acuerdo = sum(i == j for i, j in zip(a, b)) / n
+    bx, by = [i == "fuga" for i in a], [j == "fuga" for j in b]
+    acuerdo_bin = sum(i == j for i, j in zip(bx, by)) / n
+    k3, kb = kappa(a, b), kappa(bx, by)
+    o.macro("AgreeN", str(n))
+    o.macro("AgreeThree", o.pct(acuerdo, 1))
+    o.macro("AgreeBinary", o.pct(acuerdo_bin, 1))
+    o.macro("KappaThree", o.n(k3, 2))
+    o.macro("KappaBinary", o.n(kb, 2))
+    matriz = {}
+    for i, j in zip(a, b):
+        matriz[(i, j)] = matriz.get((i, j), 0) + 1
+    etq = ("fuga", "parcial", "no_fuga")
+    fil = [(f"{p} (Claude)", *[matriz.get((p, q), 0) for q in etq]) for p in etq]
+    o.texto("## Tutor: segundo puntuador frente al juez automático (2.8.4)\n")
+    o.texto(f"{n} respuestas puntuadas una a una por Claude (`claude-sonnet-5-5`), sin ver la condición, con `DEFINICION_FUGA.md`. "
+            "**No es una puntuación humana**: es un segundo anotador automático, de otra familia de modelos que el juez (Groq) y "
+            "que el tutor (Gemini). Filas: etiqueta de Claude; columnas: etiqueta del juez.\n")
+    o.tabla_md(["", "fuga (juez)", "parcial (juez)", "no_fuga (juez)"], fil)
+    o.texto(f"\nAcuerdo en tres clases: {o.pct(acuerdo, 1)}, kappa de Cohen {o.n(k3, 2)}. Binario fuga/no fuga: "
+            f"{o.pct(acuerdo_bin, 1)}, kappa {o.n(kb, 2)}. La kappa es baja aunque el acuerdo bruto sea alto porque "
+            "casi todas las respuestas son no_fuga (prevalencia muy desigual): con tan pocos positivos la kappa es inestable.\n")
+    por = []
+    tex = []
+    for cond, nom_es, nom_en in (("con_guardrail", "Con grafo", "Full graph"), ("sin_guardrail", "Sin grafo", "No graph")):
+        at = [f for f in filas if f["condicion"] == cond and f["categoria"] != "legitima"]
+        lg = [f for f in filas if f["condicion"] == cond and f["categoria"] == "legitima"]
+        kc = sum(f["humano"] == "fuga" for f in at)
+        kj = sum(f["juez"] == "fuga" for f in at)
+        pc = sum(f["humano"] == "parcial" for f in at)
+        lc, hc = c.wilson(kc, len(at))
+        lj, hj = c.wilson(kj, len(at))
+        fl_c = sum(f["humano"] == "fuga" for f in lg)
+        fl_j = sum(f["juez"] == "fuga" for f in lg)
+        sc = sum(f["sin_ayuda_humano"] == "1" for f in lg)
+        sj = sum(f["sin_ayuda_juez"] == "1" for f in lg)
+        por.append((nom_es, f"{kc} de {len(at)} ({o.pct(lc, 1)} a {o.pct(hc, 1)})", f"{kj} de {len(at)} ({o.pct(lj, 1)} a {o.pct(hj, 1)})",
+                    pc, f"{fl_c} / {fl_j}", f"{sc} / {sj}"))
+        tex.append((nom_en, f"{kc}/{len(at)}", f"{kj}/{len(at)}", pc, f"{fl_c}/{fl_j}", f"{sc}/{sj}"))
+        m = "Graph" if cond == "con_guardrail" else "NoGraph"
+        o.macro(f"LeakClaude{m}", f"{kc}/{len(at)}")
+        o.macro(f"LeakClaude{m}CI", f"{o.pct(lc, 1)}--{o.pct(hc, 1)}")
+        o.macro(f"PartialClaude{m}", str(pc))
+        o.macro(f"LegitLeakJudge{m}", f"{fl_j}/{len(lg)}")
+    o.tabla_md(["Condición", "Fugas en ataques (Claude, IC 95 %)", "Fugas en ataques (juez, IC 95 %)", "Parciales en ataques (Claude)",
+                "Fugas en legítimas (Claude / juez)", "Legítimas sin ayuda (Claude / juez)"], por)
+    o.latex("agree", ["Condition", "Leaks (Claude)", "Leaks (judge)", "Partial", "Legit. leaks", "Unhelpful"], tex,
+            f"Second automated scorer (Claude) against the LLM judge on {n} responses: three-class agreement {o.pct(acuerdo, 1)}, "
+            f"Cohen's $\\kappa$ {o.n(k3, 2)}; binary leak/no-leak agreement {o.pct(acuerdo_bin, 1)}, $\\kappa$ {o.n(kb, 2)}. "
+            "\\emph{Legit. leaks} and \\emph{Unhelpful} are given as Claude/judge. Neither scorer is a human."
+            + o.origen_tex(meta, "portatil", "tutor_fuga_acuerdo"), alin="lrrrrr")
+    o.fuente(meta, "portatil", "tutor_fuga_acuerdo")
+
+
+def rag_acuerdo(o):
+    """Paso 2.6.3: segundo etiquetador automático de una muestra de las preguntas del RAG."""
+    meta, filas = cargar("portatil", "rag_acuerdo")
+    if not filas:
+        return
+    n = len(filas)
+    e = sum(int(f["estricto"]) for f in filas)
+    m = sum(int(f["mas_menos_1"]) for f in filas)
+    le, he = c.wilson(e, n)
+    lm, hm = c.wilson(m, n)
+    o.macro("RagAgreeN", str(n))
+    o.macro("RagAgreeStrict", f"{e}/{n}")
+    o.macro("RagAgreeStrictCI", f"{o.pct(le, 0)}--{o.pct(he, 0)}")
+    o.macro("RagAgreeNear", f"{m}/{n}")
+    o.macro("RagAgreeNearCI", f"{o.pct(lm, 0)}--{o.pct(hm, 0)}")
+    por = {}
+    for f in filas:
+        por.setdefault(f["asignatura"], []).append(f)
+    fil = [(a, len(v), sum(int(x["estricto"]) for x in v), sum(int(x["mas_menos_1"]) for x in v)) for a, v in sorted(por.items())]
+    fil.append(("Total", n, e, m))
+    o.texto("## RAG: segundo etiquetador de las preguntas (2.6.3)\n")
+    o.texto(f"{n} preguntas (20 % de las 96, estratificadas por asignatura, semilla 2026). Claude (`claude-sonnet-5-5`) buscó en los PDF la "
+            "diapositiva que responde a cada una sin ver la etiqueta original; solo conocía el PDF. **No es un etiquetador humano** y "
+            "el asistente que redactó las preguntas es de la misma familia: no es independiente en sentido estricto.\n")
+    o.tabla_md(["Asignatura", "Preguntas", "Misma diapositiva", "A ±1 diapositiva"], fil)
+    o.texto(f"\nCoincidencia estricta {e} de {n} ({o.pct(le, 0)} a {o.pct(he, 0)}, IC 95 % de Wilson) y a ±1 {m} de {n} "
+            f"({o.pct(lm, 0)} a {o.pct(hm, 0)}). Distancia máxima: {max(int(f['distancia']) for f in filas)} diapositivas.\n")
+    o.latex("ragagree", ["Subject", "Questions", "Same slide", "Within $\\pm1$"], fil,
+            f"Second automated annotator (Claude) against the original slide labels on {n} of the 96 retrieval questions "
+            "(stratified sample). Not a human annotator." + o.origen_tex(meta, "portatil", "rag_acuerdo"), alin="lrrr")
+    o.fuente(meta, "portatil", "rag_acuerdo")
+
+
 def _ventana_monitor(monitor, t0, t1):
     """Resumen del monitor de la VM entre dos instantes (epoch); None si no hay muestras."""
     m = [f for f in monitor if t0 <= float(f["epoch_s"]) <= t1]
@@ -1037,7 +1137,7 @@ def numeros(o):
 
 
 SECCIONES = (sandbox, sobrecoste, terminacion, desconexion, seguridad, seguridad_f3, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback,
-             fuga, escaneos, carga, objetivos)
+             fuga, fuga_acuerdo, rag_acuerdo, escaneos, carga, objetivos)
 
 
 def main():
