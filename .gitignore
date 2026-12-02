@@ -43,3 +43,7 @@ AGENTS.md
 ROADMAP_OPTIMIZACION.md
 docs/
 backend/apuntes_pdf/
+
+# Datos de trabajo del asistente y espacios temporales de compilación
+.claude/
+backend/temp_workspaces/

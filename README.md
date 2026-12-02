@@ -4,7 +4,7 @@ IDE web asistido por un tutor de IA socrático para alumnos de la Universidad de
 
 El tutor no da la solución: guía con pistas y preguntas, fundamenta la teoría en los apuntes oficiales (RAG con citas a la diapositiva exacta) y perfila en segundo plano las fortalezas y carencias del alumno. El código se compila y ejecuta en contenedores Docker aislados.
 
-La referencia técnica completa (flujos, constantes, deuda técnica, resumen de la memoria) está en [`docs/EXPLICACION.md`](docs/EXPLICACION.md).
+La evaluación técnica (latencia, aislamiento, carga, recuperación y fuga de solución) está medida en [`bench/`](bench/) y descrita en un informe técnico (enlace al DOI cuando se publique).
 
 ---
 
@@ -121,7 +121,7 @@ flowchart TD
     SF --> E
 ```
 
-El detalle de cada nodo está en la sección 6.4.9 de [`docs/EXPLICACION.md`](docs/EXPLICACION.md). Con `TUTOR_GRAPH=0` se vuelve al agente ReAct prefabricado, útil para comparar con y sin guardrails.
+El código de cada nodo está en `backend/tutor_graph.py` y `backend/guardrails.py`. Con `TUTOR_GRAPH=0` se vuelve al agente ReAct prefabricado, útil para comparar con y sin guardrails.
 
 ---
 
@@ -129,10 +129,10 @@ El detalle de cada nodo está en la sección 6.4.9 de [`docs/EXPLICACION.md`](do
 
 | Capa | Medida | Dónde |
 | :--- | :--- | :--- |
-| Sandbox de compilación | `--network none`, `--memory 256m` (sin swap), `--cpus 0.5`, `--pids-limit 64`, `--cap-drop ALL`, usuario `alumno` sin privilegios, `timeout 30` dentro y 60 s de tope en el host | `services/warm_pool.py`, `services/compiler.py` |
+| Sandbox de compilación | `--network none`, `--memory 256m` (sin swap), `--cpus 0.5`, `--pids-limit 64`, `--cap-drop ALL`, `no-new-privileges`, raíz de solo lectura con `tmpfs` de 64 MB en `/tmp`, usuario `alumno` sin privilegios, `timeout 30` dentro y 60 s de tope en el host | `services/warm_pool.py`, `services/compiler.py` |
 | Estado limpio entre alumnos | Tras cada uso el contenedor se destruye y se recrea; si uno cae se detecta y se recrea; si no hay ninguno libre en 30 s se avisa al alumno | `services/warm_pool.py` |
-| Terminal Linux | Un contenedor nuevo por conexión: `--network none`, `--cap-drop ALL`, `--cpus 1`, `--memory 512m`, `--pids-limit 100`, `--user 1000:1000`; máximo 10 terminales a la vez (`MAX_TERMINALS`); limpieza sin procesos zombi (`SIGTERM`, `SIGKILL`, `waitpid`, `docker rm -f`) | `routers/terminal.py` |
-| Anti-abuso | SlowAPI por alumno (token JWT, si no IP real): chat **15/min**, ejecución **30/min**. La terminal no se limita a propósito para que los alumnos puedan probar | `services/rate_limit.py` |
+| Terminal Linux | Un contenedor nuevo por conexión: `--network none`, `--cap-drop ALL`, `--cpus 1`, `--memory 512m`, `--pids-limit 100`, `--user 1000:1000`; raíz de solo lectura con `tmpfs` de 64 MB en `/tmp` y `/home/alumno`; máximo 10 terminales a la vez (`MAX_TERMINALS`); limpieza sin procesos zombi (`SIGTERM`, `SIGKILL`, `waitpid`, `docker rm -f`) y, al arrancar la API, borrado de las terminales que sobrevivieron a una caída | `routers/terminal.py` |
+| Anti-abuso | SlowAPI por alumno (token JWT, si no IP real): chat **15/min**, ejecución **30/min**. La identidad sale de cabeceras que manda el cliente, así que un cliente programado puede saltarse el límite (riesgo aceptado). La terminal no se limita a propósito para que los alumnos puedan probar | `services/rate_limit.py` |
 | No bloquear el servidor | La compilación usa `asyncio.create_subprocess_exec`; la API sigue respondiendo mientras un alumno ejecuta código | `services/compiler.py` |
 | Entrada validada | Rutas de archivo relativas y sin `..`, tamaño del proyecto acotado, nombres escapados en el script, salida de un programa limitada a 64 KB | `schemas/payload.py`, `services/compiler.py` |
 | Memoria RAM | `/upload-pdf` rechaza archivos de más de 10 MB con 413 y limita las sesiones en memoria | `routers/uploadPDF.py` |
@@ -141,7 +141,25 @@ El detalle de cada nodo está en la sección 6.4.9 de [`docs/EXPLICACION.md`](do
 | Enlaces en el frontend | El frontend convierte `<a href>` en Markdown, pinta como cita oficial solo los enlaces al bucket de apuntes y marca cualquier otro como externo | `frontend/src/lib/tutorLinks.ts`, `ChatMessage.tsx` |
 | Resiliencia de LLM | Gemini primario, Groq de respaldo y modelo rápido como último recurso; si el servidor MCP no arranca el tutor responde sin herramientas; streaming por SSE con respaldo a `/api/chat` | `tutor.py`, `frontend/src/services/api.ts` |
 
-Limitaciones conocidas y tareas pendientes: sección 8 de [`docs/EXPLICACION.md`](docs/EXPLICACION.md).
+Limitaciones conocidas: los fallos encontrados al medir (F-1 a F-8) y su estado están en [`bench/README.md`](bench/README.md).
+
+---
+
+## Resultados medidos
+
+Banco de pruebas en [`bench/`](bench/) (cómo repetir cada medida en [`bench/README.md`](bench/README.md)); los datos en bruto están en `bench/resultados/` y `bench/figuras.py` genera todas las tablas y figuras. Medido en la VM de producción (`e2-medium`, 2 vCPU), salvo donde se indica: las latencias del sandbox con el commit `e8d5635` y el resto con la etiqueta `v1.0-paper-baseline`.
+
+| Qué | Resultado |
+| :--- | :--- |
+| Arranque de un contenedor | 258 ms en frío frente a 90 ms con el Warm Pool, un 65 % menos (mediana, n=30) |
+| Coste del aislamiento | entre 0,45 y 0,86 s más por ejecución que en el host |
+| Capacidad | unas 64 compilaciones por minuto con el pool de 3; con más demanda se responde «ocupado», sin errores 5xx. Con pools de 5 y 8 no sube: es compatible con un techo de CPU, no demostrado |
+| Ataques contenidos | 80 de 100 en la versión medida (fallaba el disco); 100 de 100 con el arreglo del disco, ya desplegado |
+| RAG (96 preguntas, escritas con ayuda de IA) | la diapositiva correcta está entre las 5 primeras en el 97 % (MRR 0,86) |
+| Ruteo de herramientas | 40 de 50 escenarios (también escritos con ayuda de IA) |
+| Tiempo hasta el primer token | mediana de 400 ms sin herramienta; con búsqueda en apuntes, mediana de 4,2 s y p95 de 13 s |
+
+Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3 y F-7 están corregidos y desplegados; F-5 y F-8 son riesgos aceptados; F-4 (aviso al alumno) y F-6 (cancelar la ejecución al cerrar la página) están corregidos en la rama `fix/f4-f6-embeddings-y-desconexion`, sin desplegar.
 
 ---
 
@@ -157,7 +175,7 @@ Limitaciones conocidas y tareas pendientes: sección 8 de [`docs/EXPLICACION.md`
 
 ## Puesta en marcha
 
-Todo se puede montar con cuentas gratuitas de Supabase, Google AI Studio (Gemini) y Groq. Despliegue en servidor: [`docs/DESPLIEGUE.md`](docs/DESPLIEGUE.md).
+Todo se puede montar con cuentas gratuitas de Supabase, Google AI Studio (Gemini) y Groq.
 
 Prerrequisitos: Node 18+, Python 3.10 o superior (desarrollo y CI en 3.11; la VM de producción usa 3.10), Docker en ejecución y claves de Supabase, Gemini y Groq.
 
@@ -204,7 +222,7 @@ pytest tests/ -m llm -v           # chat real con Gemini/Groq (consume cuota)
 | `test_tutor_helpers.py` | Detección de saludos (fast-path) sin falsos positivos | Nada |
 | `test_guardrails.py`, `test_tutor_graph.py` | Guardrails y grafo completo con modelos falsos (injection, juez, reescritura, fallback, cita) | Nada |
 | `test_archivos.py` | `/upload-pdf`: cabecera obligatoria, PDF vacío, límite de 10 MB | Docker + imagen |
-| `test_terminal.py` | El WebSocket de la terminal abre y cierra | Docker + imagen |
+| `test_terminal.py` | El WebSocket de la terminal abre y cierra; raíz de solo lectura y disco limitado; borrado de terminales huérfanas al arrancar | Docker + imagen |
 | `test_ia.py`, `test_api.py` | Chat, streaming, rate limit del chat y detección de un error lógico (marcados `llm`) | Claves reales de Gemini/Groq |
 
 `pytest tests/ -m "not llm"` es lo que ejecuta la integración continua.
@@ -216,7 +234,7 @@ pytest tests/ -m llm -v           # chat real con Gemini/Groq (consume cuota)
 ```
 backend/   main.py, tutor.py, tutor_graph.py, guardrails.py, routers/, services/ (warm_pool, compiler, search, analyst, rate_limit), auth/, schemas/, docker/, ingest*.py, setup_rag.py, supabase_setup.sql, tests/
 frontend/  src/{App.tsx, hooks/, services/api.ts, components/{auth,chat,editor,layout}}, vercel.json
-docs/      EXPLICACION.md (referencia técnica completa), DESPLIEGUE.md
+bench/     banco de medidas del artículo: scripts, CSV en bruto (resultados/) y figuras.py
 ```
 
 Las tres herramientas del tutor (`buscar_apuntes_ugr`, `compilar_cpp`, `buscar_internet`) se sirven desde `backend/mcp/mcp_server.py`. `tutor.py` solo se conecta como cliente MCP y monta el grafo de `tutor_graph.py`: la tool `compilar_cpp` se le ofrece al LLM sin parámetros y `tutor.py` inyecta el proyecto del alumno al llamar a la tool, de modo que el modelo no puede inventar el código.

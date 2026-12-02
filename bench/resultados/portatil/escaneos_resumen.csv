@@ -1,6 +1,6 @@
-# fecha_utc: 2026-11-16T18:52:07Z
+# fecha_utc: 2026-11-29T19:18:22Z
 # entorno: portatil
-# commit: 9fd034e76e6b100e102f10fa21f0eb457a80870c
+# commit: e8d56353a9141b99c785f9290d7bca9301fd4009
 # cpu: AMD Ryzen 7 4700U with Radeon Graphics
 # vcpu: 8
 # ram_gib: 15.0
@@ -20,3 +20,8 @@ pip-audit,backend/requirements.lock,aviso,66,66,langchain 1.2.10 (1); langchain-
 npm audit,frontend,low,2,2,"@babel/core, esbuild"
 npm audit,frontend,moderate,10,10,"@humanfs/node, @typescript-eslint/eslint-plugin, @typescript-eslint/parser, @typescript-eslint/type-utils, @typescript-eslint/typescript-estree, @typescript-eslint/utils"
 npm audit,frontend,high,11,11,"brace-expansion, browserslist, dompurify, flatted, js-yaml, nanoid"
+ZAP baseline,API de pruebas (LLM simulado),Medium,3,,Content Security Policy (CSP) Header Not Set; Missing Anti-clickjacking Header; Sub Resource Integrity Attribute Missing
+ZAP baseline,API de pruebas (LLM simulado),Low,6,,Cross-Domain JavaScript Source File Inclusion; Cross-Origin-Embedder-Policy Header Missing or Invalid; Cross-Origin-Opener-Policy Header Missing or Invalid; Cross-Origin-Resource-Policy Header Missing or Invalid; Permissions Policy Header Not Set; X-Content-Type-Options Header Missing
+ZAP baseline,API de pruebas (LLM simulado),Informational,2,,Modern Web Application; Storable and Cacheable Content
+ZAP API scan,API de pruebas (LLM simulado),Low,3,,Cross-Origin-Resource-Policy Header Missing or Invalid; Unexpected Content-Type was returned; X-Content-Type-Options Header Missing
+ZAP API scan,API de pruebas (LLM simulado),Informational,4,,A Client Error response code was returned by the server; Non-Storable Content; Session Management Response Identified; Storable and Cacheable Content

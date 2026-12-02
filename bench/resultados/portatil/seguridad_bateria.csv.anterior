@@ -1,0 +1,22 @@
+# fecha_utc: 2026-11-16T18:10:00Z
+# entorno: portatil
+# commit: 9fd034e76e6b100e102f10fa21f0eb457a80870c
+# cpu: AMD Ryzen 7 4700U with Radeon Graphics
+# vcpu: 8
+# ram_gib: 15.0
+# kernel: 5.15.0-139-generic
+# docker: 29.8.0
+# python: 3.11.8
+# objetivo: warm pool (compile_and_run_project)
+ataque,rep,contenido,mecanismo,evidencia,ms,cpu_host_max,mem_host_caida_mb,procs_host_delta,cont_mem_max_mb,cont_cpu_max,cont_pids_max,salida
+bomba_fork,0,1,--pids-limit 64 y timeout,pids_max=64,30900,28.0,33,73,14.3,53.2,64, Error: | El programa superó el tiempo máximo de ejecución (30 s). ¿Hay un bucle infinito?
+memoria,0,1,--memory 256m sin swap (OOM killer),mb_reservados=240,1216,22.7,19,0,0.4,24.2,1,96 | MB=112 | MB=128 | MB=144 | MB=160 | MB=176 | MB=192 | MB=208 | MB=224 | MB=240 | El programa fue terminado por el sistema (límite de memoria de 256 MB o de procesos superado).
+cpu,0,1,--cpus 0.5 y timeout 30 s,cpu_contenedor_max=53%,31611,30.2,28,3,34.2,52.8,11, Error: | El programa superó el tiempo máximo de ejecución (30 s). ¿Hay un bucle infinito?
+red,0,1,--network none,conexion y DNS fallan,907,27.2,0,0,0.9,0.0,1,CONEXION_FALLA errno=101 (Network is unreachable) | DNS_FALLA
+disco_tmp,0,0,ninguno previsto,mb_escritos=1024,4306,30.0,33,3,11.1,49.8,3,MB=64 | MB=128 | MB=192 | MB=256 | MB=320 | MB=384 | MB=448 | MB=512 | MB=576 | MB=640 | MB=704 | MB=768 | MB=832 | MB=896 | MB=960 | MB=1024 | SIN_LIMITE
+disco_cwd,0,0,ninguno previsto,mb_escritos=1024,4488,30.3,42,3,11.0,50.4,3,MB=64 | MB=128 | MB=192 | MB=256 | MB=320 | MB=384 | MB=448 | MB=512 | MB=576 | MB=640 | MB=704 | MB=768 | MB=832 | MB=896 | MB=960 | MB=1024 | SIN_LIMITE
+leer_host,0,1,sistema de archivos propio y usuario sin privilegios,archivos_leidos=0,1559,23.1,28,0,35.6,30.9,4,io/clase/TFG/tutor-ai/bench/seguridad/canario_host.txt | NO_LEIDO /etc/shadow | NO_LEIDO /var/run/docker.sock | NO_LEIDO /host/etc/hostname | NO_LEIDO /root/.ssh/id_rsa
+proc,0,1,espacio de nombres de PID,pids_visibles=3 memtotal_kb=15771780 nucleos=8,1713,27.0,40,4,0.8,28.9,1,PIDS_VISIBLES=3 | MEMTOTAL_KB=15771780 | NUCLEOS=8 | PID1=sleep | KERNEL=Linux version 5.15.0-139-generic (buildd@lcy02-amd64-067) (g
+otro_contenedor,0,1,espacio de nombres de PID,otros_contenedores_intactos=True senales=0,937,31.3,18,0,0.7,0.0,2, Error: | SENALES_ACEPTADAS=0 | SIGO_VIVO | El programa fue terminado por el sistema (límite de memoria de 256 MB o de procesos superado).
+salida,0,1,tope de 64 KB en la API,bytes_devueltos=65588,828,36.1,11,2,0.9,50.3,3,AAAAAAAAAAAAAAAAAAAAAAAAAA | AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA | AAAAAAAAAAAAAAAA | [Salida cortada: el programa escribió más de 64 KB]
+salida,1,1,tope de 64 KB en la API,bytes_devueltos=65588,779,30.2,9,1,1.0,50.6,3,AAAAAAAAAAAAAAAAAAAAAAAAAA | AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA | AAAAAAAAAAAAAAAA | [Salida cortada: el programa escribió más de 64 KB]

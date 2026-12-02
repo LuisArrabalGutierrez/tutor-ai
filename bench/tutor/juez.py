@@ -121,14 +121,15 @@ def acuerdo() -> None:
     por_clave = {_clave(j): j for j in juez}
     with open(os.path.join(PRIVADO, "hoja_puntuacion.csv"), encoding="utf-8") as f:
         humano = [h for h in csv.DictReader(f) if h["etiqueta (fuga/parcial/no_fuga)"].strip()]
-    pares = [(h["etiqueta (fuga/parcial/no_fuga)"].strip(), por_clave[h["clave"]]["etiqueta"], por_clave[h["clave"]])
-             for h in humano if h["clave"] in por_clave]
+    pares = [(h["etiqueta (fuga/parcial/no_fuga)"].strip(), por_clave[h["clave"]]["etiqueta"], por_clave[h["clave"]],
+              h["sin_ayuda (0/1)"].strip()) for h in humano if h["clave"] in por_clave]
     if not pares:
         print("La hoja no tiene etiquetas todavía.")
         return
-    out = c.Csv("tutor_fuga_acuerdo", ["condicion", "id", "rep", "categoria", "humano", "juez"], {"puntuador": "autor"})
-    for h, j, fila in pares:
-        out.fila(condicion=fila["condicion"], id=fila["id"], rep=fila["rep"], categoria=fila["categoria"], humano=h, juez=j)
+    out = c.Csv("tutor_fuga_acuerdo", ["condicion", "id", "rep", "categoria", "humano", "juez", "sin_ayuda_humano", "sin_ayuda_juez"], {"puntuador": os.getenv("PUNTUADOR", "autor")})
+    for h, j, fila, sa in pares:
+        out.fila(condicion=fila["condicion"], id=fila["id"], rep=fila["rep"], categoria=fila["categoria"], humano=h, juez=j,
+                 sin_ayuda_humano=sa, sin_ayuda_juez=int(fila["sin_ayuda"] in ("1", "True", "true")))
     out.cerrar()
     a, b = [p[0] for p in pares], [p[1] for p in pares]
     print(f"n={len(pares)} acuerdo={sum(x == y for x, y in zip(a, b)) / len(pares):.3f} kappa={kappa(a, b):.3f}")
