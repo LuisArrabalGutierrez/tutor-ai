@@ -43,6 +43,7 @@ if __name__ == "__main__":
     ap.add_argument("--token-ms", type=float, default=20)
     a = ap.parse_args()
 
+    c.fijar_cpus()
     import tutor  # noqa: E402
 
     async def _sin_agentes():

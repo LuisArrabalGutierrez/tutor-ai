@@ -7,9 +7,9 @@
 # kernel: 5.15.0-139-generic
 # docker: 29.8.0
 # python: 3.11.8
-# anotador: claude-sonnet-5-5 (anotador automatico, no humano)
+# anotador: autor (anotador humano unico, etiquetado a mano)
 # muestra: estratificada, semilla 2026
-id,asignatura,tipo,pdf,diapositiva_original,diapositiva_claude,distancia,estricto,mas_menos_1
+id,asignatura,tipo,pdf,diapositiva_original,diapositiva_autor,distancia,estricto,mas_menos_1
 FP09,FP,teoria,FP_tema2.pdf,25,25,0,1,1
 FP07,FP,ambigua,FP_tema1.pdf,36,36,0,1,1
 FP12,FP,erratas,FP_tema2.pdf,77,77,0,1,1

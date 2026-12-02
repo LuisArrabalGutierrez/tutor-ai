@@ -1,6 +1,7 @@
 """Utilidades comunes del banco de pruebas: temporizador, CSV con metadatos y percentiles."""
 import csv
 import math
+import random
 import os
 import platform
 import statistics
@@ -36,6 +37,25 @@ def usar_backend(prefijo: str = "bench_warm_", tam: int = 3) -> None:
     os.environ.setdefault("TUTOR_MCP_EAGER", "0")
     if BACKEND_DIR not in sys.path:
         sys.path.insert(0, BACKEND_DIR)
+
+
+def fijar_cpus() -> str:
+    """Si BENCH_CPUS está definida, los contenedores del pool se crean con esa cuota en vez de 0.5.
+    Solo se toca la copia del banco (parche de _docker); el código del backend no cambia."""
+    cpus = os.environ.get("BENCH_CPUS")
+    if not cpus:
+        return "0.5"
+    from services import warm_pool
+    original = warm_pool._docker
+
+    async def _docker_cpus(*args, **kw):
+        a = list(args)
+        if "--cpus" in a:
+            a[a.index("--cpus") + 1] = cpus
+        return await original(*a, **kw)
+
+    warm_pool._docker = _docker_cpus
+    return cpus
 
 
 def _cmd(*args: str) -> str:
@@ -158,6 +178,29 @@ def resumen(valores: list) -> dict:
         "min": min(v),
         "max": max(v),
     }
+
+
+def _bootstrap(muestras: list, estadistico, b: int = 2000, semilla: int = 20261130):
+    """Intervalo del 95 % por percentiles de `b` remuestreos con reemplazo (semilla fija: sale igual cada vez)."""
+    rng = random.Random(semilla)
+    vals = sorted(estadistico([[rng.choice(m) for _ in m] for m in muestras]) for _ in range(b))
+    return vals[int(0.025 * b)], vals[int(0.975 * b) - 1]
+
+
+def ic_mediana(valores: list):
+    """IC 95 % bootstrap de la mediana."""
+    v = [float(x) for x in valores]
+    if len(v) < 2:
+        return float("nan"), float("nan")
+    return _bootstrap([v], lambda r: statistics.median(r[0]))
+
+
+def ic_cociente_medianas(a: list, b: list):
+    """IC 95 % bootstrap de mediana(a) / mediana(b), remuestreando cada muestra por separado."""
+    a, b = [float(x) for x in a], [float(x) for x in b]
+    if len(a) < 2 or len(b) < 2:
+        return float("nan"), float("nan")
+    return _bootstrap([a, b], lambda r: statistics.median(r[0]) / statistics.median(r[1]))
 
 
 def wilson(exitos: int, n: int, z: float = 1.96):

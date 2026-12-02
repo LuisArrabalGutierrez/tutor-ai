@@ -44,6 +44,7 @@ Hace falta Docker, k6 para la carga y, para los escaneos, salida a internet para
 | 2.2 | Sobrecoste frente a compilar en la máquina | `$PY sandbox/sobrecoste.py` | `sandbox_sobrecoste` |
 | 2.3 | Bucle infinito: tiempo hasta responder y limpieza | `$PY sandbox/terminacion.py` | `sandbox_terminacion` |
 | 2.3.3 | El cliente corta la conexión a mitad de una ejecución (portátil, pool de 1) | `$PY sandbox/desconexion.py` | `sandbox_desconexion` |
+| 2.2b | Descomposición del sobrecoste por fases (VM) | `$PY sandbox/descomposicion.py` | `sandbox_descomposicion` |
 | 2.4.1 a 2.4.6 | Batería de ataques contra el Warm Pool | `$PY seguridad/bateria.py` | `seguridad_bateria` |
 | 2.4.5 | Batería con el arreglo de F-3, contra una copia del backend con el arreglo | `BENCH_ENTORNO=vm_f3 BENCH_BACKEND=<copia> $PY seguridad/bateria.py` | `vm_f3/seguridad_bateria` |
 | F-5 | Evasión del limitador cambiando la identidad (portátil, compilación simulada) | `$PY seguridad/limitador.py` | `seguridad_limitador` |
@@ -55,6 +56,8 @@ Hace falta Docker, k6 para la carga y, para los escaneos, salida a internet para
 | 2.6.8 | Cachés del RAG | `$PY rag/caches.py` | `rag_caches` |
 | 2.7.1 a 2.7.3, 2.7.6 | Ruteo de herramientas y formato | `cd tutor && $PY ruteo.py` | `tutor_ruteo` |
 | 2.7.4 | TTFT por SSE | `$PY tutor/ttft.py --url http://127.0.0.1:8000` | `tutor_ttft` |
+| 2.7.5 (F-4) | Pregunta de teoría con Gemini caído: si avisa de que no tiene apuntes | `cd tutor && $PY apuntes_caida.py normal && $PY apuntes_caida.py gemini_caida` | `tutor_apuntes_caida` |
+| 2.7.7 | TTFT frente al número de fragmentos del RAG (Gemini directo) | `$PY tutor/ttft_contexto.py` | `tutor_ttft_contexto` |
 | 2.7.5 | Caída de Gemini | `cd tutor && $PY fallback.py normal && $PY fallback.py gemini_caida` | `tutor_fallback` |
 | 2.8 | Fuga de solución con y sin guardrail | `cd tutor && TUTOR_GRAPH=1 $PY fuga.py && TUTOR_GRAPH=0 $PY fuga.py && $PY juez.py juzgar` | `tutor_fuga_*` |
 | 2.1.5, 2.2.4, 2.4.6, 2.7.3, 2.9.1 | Tablas, figuras y cifras de lo ya medido | `venv/bin/python figuras.py [--salida DIR] [--paper DIR]` | `../docs/bench/tablas.md` y `figuras/*.png` (español); `../docs/paper/latex/generated/*.tex` y `figures/*.pdf` (inglés) |
@@ -76,8 +79,8 @@ Fallos del sistema que salieron al medir. Los dos primeros están corregidos des
 | F-1 | En la VM, `docker cp` deja los archivos del proyecto con el uid del usuario de la máquina (1002) y dentro del contenedor manda `alumno` (1000). El alumno no puede escribir en las subcarpetas ni modificar sus archivos: un Makefile que deja los `.o` en `src/` falla con *Permission denied*. En el portátil no ocurre, porque los dos uid son 1000. | `sandbox/sobrecoste.py` en la VM | Corregido: el proyecto se vuelca con `tar` por stdin |
 | F-2 | Si un programa inunda la salida, la API corta a los 64 KB y mata al cliente de Docker. Si otro proceso sigue escribiendo en la tubería, `asyncio` la pausa con el búfer lleno, nunca lee el final y la petición no vuelve. El contenedor no regresa al pool. | `seguridad/bateria.py`, ataque `salida`, de forma intermitente | Corregido: la tubería se vacía hasta el final antes de esperar al proceso |
 | F-3 | El sandbox no limita el disco: un programa escribe 1 GiB en `/tmp` sin que nada lo pare. El espacio se libera al reciclar el contenedor. | `seguridad/bateria.py`, ataques `disco_tmp` y `disco_cwd` | Corregido y desplegado (`0544c1a`): `--read-only` y `tmpfs` de 64 MB; batería repetida en `vm_f3` (100 de 100 y 50 de 50) |
-| F-4 | Con Gemini caído el chat pasa a Groq, pero la búsqueda en apuntes falla (`400 API_KEY_INVALID`): los embeddings usan la misma clave de Gemini y no tienen respaldo. El tutor responde sin apuntes y sin avisar. | `tutor/fallback.py gemini_caida` | Abierto |
+| F-4 | Con Gemini caído el chat pasa a Groq, pero la búsqueda en apuntes falla (`400 API_KEY_INVALID`): los embeddings usan la misma clave de Gemini y no tienen respaldo. El tutor respondía sin apuntes y sin avisar. | `tutor/fallback.py gemini_caida` | Mitigado en la rama `fix/f4-f6-embeddings-y-desconexion` (sin desplegar): el tutor avisa en 10 de 10 respuestas; sigue sin respaldo vectorial |
 | F-5 | El limitador identifica al alumno por cabeceras que manda el cliente sin comprobarlas (`Bearer` o primera IP de `X-Forwarded-For`): cambiándolas en cada petición pasan 60 de 60 con límite de 30. | `seguridad/limitador.py` | Riesgo aceptado |
-| F-6 | Si el cliente cierra la conexión a mitad de una ejecución, el programa sigue hasta el timeout de 30 s y ocupa su contenedor. | `sandbox/desconexion.py` | Abierto |
+| F-6 | Si el cliente cierra la conexión a mitad de una ejecución, el programa sigue hasta el timeout de 30 s y ocupa su contenedor. | `sandbox/desconexion.py` | Corregido en la rama `fix/f4-f6-embeddings-y-desconexion` (sin desplegar): el contenedor se libera a los 0,5 s |
 | F-7 | Si la API muere con terminales abiertas, sus contenedores siguen vivos: `--rm` solo actúa al salir bash y nada limpia `tutor_term_*` al arrancar. En la VM había cinco de una versión anterior (root, con red, sin límites) vivos desde semanas antes. | `seguridad/terminal_huerfana.py`; docker-bench en la VM | Corregido y desplegado (`b7f35fc`): el arranque borra las terminales de su prefijo (`TERMINAL_PREFIX`) |
 | F-8 | El socket de Docker de la VM tiene permisos `666`: cualquier usuario local controla Docker. | docker-bench (aviso 3.16) | Riesgo aceptado |

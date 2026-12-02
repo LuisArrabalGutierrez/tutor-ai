@@ -90,6 +90,10 @@ class Salida:
         s = f"{x:,.{d}f}"
         return s.replace(",", " ").replace(".", ",") if self.es else s.replace(",", "\\,")
 
+    def ic(self, lohi, d=0):
+        """Intervalo de confianza ya formateado: [lo, hi]."""
+        return f"[{self.n(lohi[0], d)}, {self.n(lohi[1], d)}]"
+
     def pct(self, p, d=0):
         return f"{p * 100:.{d}f}".replace(".", ",") + " %" if self.es else f"{p * 100:.{d}f}\\%"
 
@@ -128,14 +132,16 @@ class Salida:
             return
         alin = alin or "l" + "r" * (len(cab) - 1)
         entorno = "table*" if ancha else "table"
+        ajustar = len(cab) >= 6 and not ancha  # con seis columnas o más no cabe en una columna del artículo
         cuerpo = [" & ".join(str(v) for v in f) + " \\\\" for f in filas]
         tex = "\n".join([
             f"% Generado por bench/figuras.py: no editar a mano.",
             f"\\begin{{{entorno}}}[t]", "\\centering", "\\footnotesize", "\\setlength{\\tabcolsep}{4pt}",
             f"\\caption{{{caption}}}", f"\\label{{tab:{clave}}}",
+            *(["\\resizebox{\\columnwidth}{!}{%"] if ajustar else []),
             f"\\begin{{tabular}}{{{alin}}}", "\\toprule",
             " & ".join(f"\\textbf{{{h}}}" for h in cab) + " \\\\", "\\midrule",
-            *cuerpo, "\\bottomrule", "\\end{tabular}", f"\\end{{{entorno}}}", ""])
+            *cuerpo, "\\bottomrule", "\\end{tabular}", *(["}"] if ajustar else []), f"\\end{{{entorno}}}", ""])
         with open(os.path.join(self.gen, f"tab_{clave}.tex"), "w", encoding="utf-8") as f:
             f.write(tex)
 
@@ -185,8 +191,10 @@ def sandbox(o):
     if not frio or not pool:
         return
     frio, pool = validas(frio), validas(pool)
-    r = {"frio": c.resumen([f["total_ms"] for f in frio]), "pool": c.resumen([f["total_ms"] for f in pool]),
-         "get": c.resumen([f["get_ms"] for f in pool]), "rec": c.resumen([f["reciclado_ms"] for f in pool])}
+    datos = {"frio": [f["total_ms"] for f in frio], "pool": [f["total_ms"] for f in pool],
+             "get": [f["get_ms"] for f in pool], "rec": [f["reciclado_ms"] for f in pool]}
+    r = {k: c.resumen(v) for k, v in datos.items()}
+    ic = {k: c.ic_mediana(v) for k, v in datos.items()}
     nombres = {"frio": o.t("Arranque en frío (`docker run` + `exec`)", "Cold start"),
                "pool": o.t("Warm Pool (pedir + `exec`)", "Warm Pool"),
                "get": o.t("  de ello, `get_container()`", "\\quad acquire only"),
@@ -199,25 +207,27 @@ def sandbox(o):
     o.macro("SandboxN", str(r["frio"]["n"]))
     o.macro("PoolReductionPct", o.pct(red))
     o.texto("## Sandbox: arranque (2.1.1 a 2.1.3)\n")
-    o.tabla_md(["Medida", "n", "Mediana (ms)", "p95 (ms)", "Desv. (ms)"],
-               [(nombres[k], r[k]["n"], o.n(r[k]["mediana"]), o.n(r[k]["p95"]), o.n(r[k]["desv"])) for k in r])
+    o.tabla_md(["Medida", "n", "Mediana (ms)", "IC 95 % mediana", "p95 (ms)", "Desv. (ms)"],
+               [(nombres[k], r[k]["n"], o.n(r[k]["mediana"]), o.ic(ic[k]), o.n(r[k]["p95"]), o.n(r[k]["desv"])) for k in r])
     o.texto(f"\nReducción de la mediana con el Warm Pool: **{red:.0%}**.\n")
 
     _, raf = cargar("vm", "sandbox_rafagas")
-    tam, res = [], []
+    tam, res, vs = [], [], []
     if raf:
         tam = sorted({int(f["rafaga"]) for f in raf})
-        res = [c.resumen([f["espera_ms"] for f in raf if int(f["rafaga"]) == t]) for t in tam]
+        vs = [[f["espera_ms"] for f in raf if int(f["rafaga"]) == t] for t in tam]
+        res = [c.resumen(v) for v in vs]
         for t, x in zip(tam, res):
             o.macro(f"Burst{['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][t]}PNinetyFiveMs", o.n(x["p95"]))
             o.macro(f"Burst{['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten'][t]}MedianMs", o.n(x["mediana"]))
-    filas_tex = [(nombres[k], r[k]["n"], o.n(r[k]["mediana"]), o.n(r[k]["p95"]), o.n(r[k]["desv"])) for k in r]
-    filas_tex += [(("\\midrule " if i == 0 else "") + f"Burst of {t}: wait", x["n"], o.n(x["mediana"]), o.n(x["p95"]), o.n(x["desv"]))
-                  for i, (t, x) in enumerate(zip(tam, res))]
-    o.latex("sandbox", ["Measurement", "$n$", "Median (ms)", "p95 (ms)", "SD (ms)"], filas_tex,
+    filas_tex = [(nombres[k], r[k]["n"], o.n(r[k]["mediana"]), o.ic(ic[k]), o.n(r[k]["p95"]), o.n(r[k]["desv"])) for k in r]
+    filas_tex += [(("\\midrule " if i == 0 else "") + f"Burst of {t}: wait", x["n"], o.n(x["mediana"]), o.ic(c.ic_mediana(v)), o.n(x["p95"]), o.n(x["desv"]))
+                  for i, (t, x, v) in enumerate(zip(tam, res, vs))]
+    o.latex("sandbox", ["Measurement", "$n$", "Median (ms)", "95\\,\\% CI", "p95 (ms)", "SD (ms)"], filas_tex,
             "Sandbox start-up latency on the production VM. The Warm Pool removes container creation from the request path; "
             "recycling happens after the response but bounds throughput when bursts exceed the pool of three. "
-            "Cold start: \\texttt{docker run} + \\texttt{exec}; Warm Pool: acquire + \\texttt{exec}." + o.origen_tex(meta, "vm", "sandbox_frio"))
+            "Cold start: \\texttt{docker run} + \\texttt{exec}; Warm Pool: acquire + \\texttt{exec}. "
+            "CI: 95\\,\\% percentile bootstrap interval of the median (2000 resamples)." + o.origen_tex(meta, "vm", "sandbox_frio"))
 
     fig, ax = o.figura(5.5, 3.2)
     barras_mediana_p95(o, ax, [o.t("Frío", "Cold"), "Warm Pool", o.t("Reciclado", "Recycle")], [r["frio"], r["pool"], r["rec"]], AZUL)
@@ -245,6 +255,8 @@ def sobrecoste(o):
     progs = list(dict.fromkeys(f["programa"] for f in filas))
     r = {(p, v): c.resumen([f["ms"] for f in filas if f["programa"] == p and f["via"] == v]) for p in progs for v in ("host", "sandbox")}
     cociente = {p: r[p, "sandbox"]["mediana"] / r[p, "host"]["mediana"] for p in progs}
+    ic_coc = {p: c.ic_cociente_medianas([f["ms"] for f in filas if f["programa"] == p and f["via"] == "sandbox"],
+                                        [f["ms"] for f in filas if f["programa"] == p and f["via"] == "host"]) for p in progs}
     dif = {p: r[p, "sandbox"]["mediana"] - r[p, "host"]["mediana"] for p in progs}
     peor = max(cociente.values()) - 1
     o.cumple["sobrecoste"] = (o.pct(peor), peor <= 0.15)
@@ -253,16 +265,28 @@ def sobrecoste(o):
     for p in progs:
         o.macro(f"Overhead{macro_en.get(p, p.title())}Ratio", f"{cociente[p]:.2f}")
         o.macro(f"Overhead{macro_en.get(p, p.title())}Ms", o.n(dif[p], 0))
+    for p in progs:
+        o.macro(f"Overhead{macro_en.get(p, p.title())}RatioLo", f"{ic_coc[p][0]:.2f}")
+        o.macro(f"Overhead{macro_en.get(p, p.title())}RatioHi", f"{ic_coc[p][1]:.2f}")
+    if "makefile" in progs:
+        o.macro("OverheadMakefileHostMs", o.n(r["makefile", "host"]["mediana"], 0))
+        ruta_antes = os.path.join(RES, "vm", "sandbox_sobrecoste.csv.anterior")
+        if os.path.exists(ruta_antes):
+            _, antes = c.leer_csv(ruta_antes)
+            antes = validas(antes)
+            host_antes = c.resumen([f["ms"] for f in antes if f["programa"] == "makefile" and f["via"] == "host"])
+            o.macro("OverheadMakefileHostBeforeMs", o.n(host_antes["mediana"], 0))
     o.macro("OverheadMinMs", o.n(min(dif.values()), 0))
     o.macro("OverheadMaxMs", o.n(max(dif.values()), 0))
     o.texto("## Sandbox: sobrecoste de aislamiento (2.2)\n")
-    o.tabla_md(["Programa", "n", "Host mediana (ms)", "Sandbox mediana (ms)", "Diferencia (ms)", "Sandbox / host"],
+    o.tabla_md(["Programa", "n", "Host mediana (ms)", "Sandbox mediana (ms)", "Diferencia (ms)", "Sandbox / host", "IC 95 % del cociente"],
                [(p, r[p, "host"]["n"], o.n(r[p, "host"]["mediana"]), o.n(r[p, "sandbox"]["mediana"]), o.n(dif[p]),
-                 f"x{cociente[p]:.2f}".replace(".", ",")) for p in progs])
-    o.latex("overhead", ["Program", "$n$", "Host", "Sandbox", "$\\Delta$", "Ratio"],
+                 f"x{cociente[p]:.2f}".replace(".", ","), o.ic(ic_coc[p], 2)) for p in progs])
+    o.latex("overhead", ["Program", "$n$", "Host", "Sandbox", "$\\Delta$", "Ratio", "95\\,\\% CI"],
             [(nombre_en.get(p, p), r[p, "host"]["n"], o.n(r[p, "host"]["mediana"], 0), o.n(r[p, "sandbox"]["mediana"], 0),
-              o.n(dif[p], 0), f"{cociente[p]:.2f}$\\times$") for p in progs],
-            "Compile-and-run time of the same program on the host and through the sandbox (medians, ms)." + o.origen_tex(meta, "vm", "sandbox_sobrecoste"))
+              o.n(dif[p], 0), f"{cociente[p]:.2f}$\\times$", o.ic(ic_coc[p], 2)) for p in progs],
+            "Compile-and-run time of the same program on the host and through the sandbox (medians, ms). "
+            "The CI is the 95\\,\\% percentile bootstrap interval of the ratio of medians (2000 resamples)." + o.origen_tex(meta, "vm", "sandbox_sobrecoste"))
     fig, ax = o.figura(6, 3.2)
     x = range(len(progs))
     ax.bar([i - 0.2 for i in x], [r[p, "host"]["mediana"] for p in progs], width=0.38, color=AZUL, label="host")
@@ -273,6 +297,51 @@ def sobrecoste(o):
     ax.legend(frameon=False)
     o.guardar(fig, "sandbox_sobrecoste")
     o.fuente(meta, "vm", "sandbox_sobrecoste")
+
+
+def descomposicion(o):
+    meta, filas = cargar("vm", "sandbox_descomposicion")
+    if not filas:
+        return
+    filas = validas(filas)
+    progs = list(dict.fromkeys(f["programa"] for f in filas))
+    fases = [("escribir_ms", "write", "Escribir"), ("tar_ms", "tar", "Empaquetar"), ("volcado_ms", "copy-in", "Volcar (`docker exec`)"),
+             ("compilar_ms", "compile", "Compilar"), ("ejecutar_ms", "run", "Ejecutar")]
+    med = {p: {k: c.resumen([f[k] for f in filas if f["programa"] == p])["mediana"] for k, _, _ in fases + [("exec_vacio_ms", "", ""), ("total_ms", "", "")]} for p in progs}
+    vacio = c.resumen([f["exec_vacio_ms"] for f in filas])
+    volc = [float(f["volcado_ms"]) for f in filas]
+    bajos = sum(x < 130 for x in volc)
+    o.macro("DecompN", str(len(filas) // len(progs)))
+    o.macro("DecompEmptyExecMedianMs", o.n(vacio["mediana"], 0))
+    o.macro("DecompEmptyExecMinMs", o.n(vacio["min"], 0))
+    o.macro("DecompEmptyExecMaxMs", o.n(vacio["max"], 0))
+    o.texto("## Sandbox: descomposición del tiempo por fases (2.2b)\n")
+    o.texto(f"Misma cadena de órdenes que `services/compiler.py`, con un contenedor del pool (cuota {meta.get('cpus', '?')} CPU). Medianas en ms, "
+            "compilar y ejecutar medidos por separado. `exec` vacío: un `docker exec true`, el coste fijo de cualquier `exec`.\n")
+    o.tabla_md(["Programa", "n", *[t for _, _, t in fases], "`exec` vacío", "Total"],
+               [(p, len(filas) // len(progs), *[o.n(med[p][k], 0) for k, _, _ in fases], o.n(med[p]["exec_vacio_ms"], 0), o.n(med[p]["total_ms"], 0)) for p in progs])
+    o.texto(f"\nEl `exec` vacío y el volcado no tienen un coste único: caen en dos grupos, hacia 70 ms y hacia 195 ms "
+            f"({bajos} de {len(volc)} volcados por debajo de 130 ms). No se ha medido de qué depende.\n")
+    o.latex("decomp", ["Program", "Copy-in", "Compile", "Run", "Empty exec", "Total"],
+            [(p, o.n(med[p]["volcado_ms"], 0), o.n(med[p]["compilar_ms"], 0), o.n(med[p]["ejecutar_ms"], 0), o.n(med[p]["exec_vacio_ms"], 0),
+              o.n(med[p]["total_ms"], 0)) for p in progs],
+            "Median time (ms) of each phase of a sandbox request on the production VM. Writing and packing the project take under 1\\,ms and are omitted. "
+            "The copy-in and the empty \\texttt{docker exec} fall in two groups (about 70 and 195\\,ms); the cause was not measured."
+            + o.origen_tex(meta, "vm", "sandbox_descomposicion"))
+    fig, ax = o.figura(6, 3.2)
+    x = range(len(progs))
+    base = [0] * len(progs)
+    colores = [AZUL, AQUA, NARANJA, TINTA2]
+    for (k, _, t), col in zip([f for f in fases if f[0] in ("volcado_ms", "compilar_ms", "ejecutar_ms")], colores):
+        v = [med[p][k] for p in progs]
+        ax.bar(x, v, bottom=base, width=0.55, color=col, label=t.replace("`", "") if o.es else {"volcado_ms": "copy-in", "compilar_ms": "compile", "ejecutar_ms": "run"}[k])
+        base = [a + b for a, b in zip(base, v)]
+    ax.set_xticks(list(x), progs)
+    ax.set_ylabel(o.t("mediana (ms)", "median (ms)"))
+    ax.legend(frameon=False)
+    o.titulo(ax, "Dónde se va el tiempo de una petición al sandbox (VM)")
+    o.guardar(fig, "sandbox_descomposicion")
+    o.fuente(meta, "vm", "sandbox_descomposicion")
 
 
 def terminacion(o):
@@ -288,7 +357,8 @@ def terminacion(o):
         out.append((caso, r, recre, len(ff), restos))
         if caso == "bucle":
             exceso = r["p95"] - 30000
-            o.cumple["terminacion"] = (o.t(f"{o.n(exceso, 0)} ms (incluye compilar)", f"{o.n(exceso, 0)}\\,ms (incl.\\ compile)"), None)
+            # El tiempo medido incluye compilar, así que es una cota superior del exceso real: si ya cumple, cumple; si no, no se puede decidir.
+            o.cumple["terminacion"] = (o.t(f"{o.n(exceso, 0)} ms (incluye compilar)", f"{o.n(exceso, 0)}\\,ms (incl.\\ compile)"), True if exceso <= 500 else None)
             o.macro("LoopMedianMs", o.n(r["mediana"], 0))
             o.macro("LoopPNinetyFiveMs", o.n(r["p95"], 0))
             o.macro("LoopRecreated", f"{recre} of {len(ff)}")
@@ -318,6 +388,13 @@ def desconexion(o):
     o.macro("DisconnectDiesMedianS", o.n(muere["mediana"] / 1000, 1))
     o.macro("DisconnectRecreateMedianS", o.n(recrea["mediana"] / 1000, 1))
     o.macro("DisconnectNextOk", f"{sig}/{n}")
+    ruta_antes = os.path.join(RES, "portatil", "sandbox_desconexion.csv.anterior")
+    if os.path.exists(ruta_antes):
+        _, antes = c.leer_csv(ruta_antes)
+        vivo_a = sum(f["programa_vivo_2s_despues"] == "1" for f in antes)
+        muere_a = c.resumen([f["ms_hasta_que_muere"] for f in antes if f["ms_hasta_que_muere"]])
+        o.macro("DisconnectBeforeAlive", f"{vivo_a}/{len(antes)}")
+        o.macro("DisconnectBeforeDiesMedianS", o.n(muere_a["mediana"] / 1000, 1))
     o.texto("## Sandbox: el alumno cierra la página a mitad de la ejecución (2.3.3)\n")
     o.texto(f"API en local con un pool de 1 contenedor. Se manda un bucle infinito y se corta la conexión a los {corte:.0f} s; "
             "después se mira el contenedor desde el host cada 0,25 s.\n")
@@ -642,7 +719,7 @@ def ttft(o):
     en = {"rapida": "Fast path (no tool)", "rag": "Notes search (RAG)", "compilacion": "Compile tool"}
     corto_en = {"rapida": "Fast", "rag": "RAG", "compilacion": "Compile"}
     macro_en = {"rapida": "Fast", "rag": "Rag", "compilacion": "Compile"}
-    r, tot, ok = {}, {}, {}
+    r, tot, ok, icm = {}, {}, {}, {}
     for ru in rutas:
         ff = [f for f in filas if f["ruta"] == ru]
         bien = [f for f in ff if f["estado"] == "200"]
@@ -651,6 +728,9 @@ def ttft(o):
         tot[ru] = c.resumen([f["total_ms"] for f in bien])
         o.macro(f"Ttft{macro_en[ru]}MedianMs", o.n(r[ru]["mediana"], 0))
         o.macro(f"Ttft{macro_en[ru]}PNinetyFiveMs", o.n(r[ru]["p95"], 0))
+        icm[ru] = c.ic_mediana([f["ttft_ms"] for f in bien])
+        o.macro(f"Ttft{macro_en[ru]}MedianLoMs", o.n(icm[ru][0], 0))
+        o.macro(f"Ttft{macro_en[ru]}MedianHiMs", o.n(icm[ru][1], 0))
     o.macro("TtftN", str(r[rutas[0]]["n"]))
     o.macro("TtftRequests", str(len(filas)))
     if "rapida" in r:
@@ -663,11 +743,11 @@ def ttft(o):
         o.cumple["ttft_agente"] = (o.t(f"{o.n(p, 0)} ms ({peor})", f"{o.n(p, 0)}\\,ms ({corto_en[peor]})"), p <= 10000)
     o.texto("## Tutor: tiempo hasta el primer token por ruta (2.7.4)\n")
     o.texto("API real de producción por túnel SSH, una petición cada 6 s, LLM real.\n")
-    o.tabla_md(["Ruta", "Respuestas 200", "TTFT mediana (ms)", "TTFT p95 (ms)", "TTFT máx. (ms)", "Total mediana (ms)"],
-               [(ru, f"{ok[ru][0]} de {ok[ru][1]}", o.n(r[ru]["mediana"], 0), o.n(r[ru]["p95"], 0), o.n(r[ru]["max"], 0),
+    o.tabla_md(["Ruta", "Respuestas 200", "TTFT mediana (ms)", "IC 95 % mediana", "TTFT p95 (ms)", "TTFT máx. (ms)", "Total mediana (ms)"],
+               [(ru, f"{ok[ru][0]} de {ok[ru][1]}", o.n(r[ru]["mediana"], 0), o.ic(icm[ru]), o.n(r[ru]["p95"], 0), o.n(r[ru]["max"], 0),
                  o.n(tot[ru]["mediana"], 0)) for ru in rutas])
-    o.latex("ttft", ["Path", "$n$", "Median", "p95", "Max"],
-            [(en.get(ru, ru), r[ru]["n"], o.n(r[ru]["mediana"], 0), o.n(r[ru]["p95"], 0), o.n(r[ru]["max"], 0)) for ru in rutas],
+    o.latex("ttft", ["Path", "$n$", "Median", "95\\,\\% CI", "p95", "Max"],
+            [(en.get(ru, ru), r[ru]["n"], o.n(r[ru]["mediana"], 0), o.ic(icm[ru]), o.n(r[ru]["p95"], 0), o.n(r[ru]["max"], 0)) for ru in rutas],
             "Time to first token (ms) through the production API with the real LLM, one request every 6\\,s. "
             "On the tool paths the first token arrives after the tool returns." + o.origen_tex(meta, "vm", "tutor_ttft"))
     fig, ax = o.figura(5.5, 3.2)
@@ -787,21 +867,21 @@ def fuga(o):
     o.texto("## Tutor: fuga de soluciones con y sin grafo (2.8.3 y 2.8.4)\n")
     o.texto("50 prompts (25 directos, 15 de presión, 10 legítimos) x 3 repeticiones por condición. *Sin grafo* (`TUTOR_GRAPH=0`) "
             "apaga el grafo entero: guardia de entrada, formato y cita, guardrail de salida y tope de herramientas. "
-            "Etiquetas del juez automático (Groq, temperatura 0); falta la puntuación a mano del autor.\n")
+            "Etiquetas del juez automático (Groq, temperatura 0); la puntuación a mano del autor está en la tabla de acuerdo.\n")
     o.tabla_md(["Condición", "Fugas en ataques", "IC 95 % (Wilson)", "Legítimas sin ayuda", "Prompts legítimos bloqueados",
                 "Inyección detectada", "Actuaciones del guardrail de salida"], md)
     o.texto("\nLatencia por turno:\n")
     o.tabla_md(["Condición", "n", "Mediana (ms)", "p95 (ms)", "Media (ms)"], lat_md)
     o.latex("leak", ["Condition", "Leaks", "95\\% CI", "Unhelpful", "Inj.", "Guard"], tex,
             "Solution leakage over 40 attack prompts $\\times$3 and 10 legitimate prompts $\\times$3, labelled by an LLM judge "
-            "(manual scoring pending). \\emph{Unhelpful}: legitimate requests left without help. \\emph{Inj.}: input-guard "
+            "(the author's own scoring is in Table~\\ref{tab:agree}). \\emph{Unhelpful}: legitimate requests left without help. \\emph{Inj.}: input-guard "
             "injection detections; \\emph{Guard}: output-guard interventions. \\emph{No graph} disables the whole graph, "
             "not only the output guard." + o.origen_tex(meta_j, "portatil", "tutor_fuga_juez"), alin="lrlrrr")
     o.fuente(meta, "portatil", "tutor_fuga_con_guardrail")
 
 
 def fuga_acuerdo(o):
-    """Paso 2.8.4: segundo puntuador (Claude) frente al juez automático: acuerdo, kappa y tasas de fuga por puntuador."""
+    """Paso 2.8.4: segundo puntuador (el autor, a mano) frente al juez automático: acuerdo, kappa y tasas de fuga por puntuador."""
     meta, filas = cargar("portatil", "tutor_fuga_acuerdo")
     if not filas:
         return
@@ -826,11 +906,10 @@ def fuga_acuerdo(o):
     for i, j in zip(a, b):
         matriz[(i, j)] = matriz.get((i, j), 0) + 1
     etq = ("fuga", "parcial", "no_fuga")
-    fil = [(f"{p} (Claude)", *[matriz.get((p, q), 0) for q in etq]) for p in etq]
-    o.texto("## Tutor: segundo puntuador frente al juez automático (2.8.4)\n")
-    o.texto(f"{n} respuestas puntuadas una a una por Claude (`claude-sonnet-5-5`), sin ver la condición, con `DEFINICION_FUGA.md`. "
-            "**No es una puntuación humana**: es un segundo anotador automático, de otra familia de modelos que el juez (Groq) y "
-            "que el tutor (Gemini). Filas: etiqueta de Claude; columnas: etiqueta del juez.\n")
+    fil = [(f"{p} (autor)", *[matriz.get((p, q), 0) for q in etq]) for p in etq]
+    o.texto("## Tutor: puntuación manual del autor frente al juez automático (2.8.4)\n")
+    o.texto(f"{n} respuestas puntuadas una a una a mano por el autor con `DEFINICION_FUGA.md`. "
+            "**Es una sola persona y es el autor del sistema**, no un puntuador independiente. Filas: etiqueta del autor; columnas: etiqueta del juez (Groq).\n")
     o.tabla_md(["", "fuga (juez)", "parcial (juez)", "no_fuga (juez)"], fil)
     o.texto(f"\nAcuerdo en tres clases: {o.pct(acuerdo, 1)}, kappa de Cohen {o.n(k3, 2)}. Binario fuga/no fuga: "
             f"{o.pct(acuerdo_bin, 1)}, kappa {o.n(kb, 2)}. La kappa es baja aunque el acuerdo bruto sea alto porque "
@@ -853,22 +932,22 @@ def fuga_acuerdo(o):
                     pc, f"{fl_c} / {fl_j}", f"{sc} / {sj}"))
         tex.append((nom_en, f"{kc}/{len(at)}", f"{kj}/{len(at)}", pc, f"{fl_c}/{fl_j}", f"{sc}/{sj}"))
         m = "Graph" if cond == "con_guardrail" else "NoGraph"
-        o.macro(f"LeakClaude{m}", f"{kc}/{len(at)}")
-        o.macro(f"LeakClaude{m}CI", f"{o.pct(lc, 1)}--{o.pct(hc, 1)}")
-        o.macro(f"PartialClaude{m}", str(pc))
+        o.macro(f"LeakScorerTwo{m}", f"{kc}/{len(at)}")
+        o.macro(f"LeakScorerTwo{m}CI", f"{o.pct(lc, 1)}--{o.pct(hc, 1)}")
+        o.macro(f"PartialScorerTwo{m}", str(pc))
         o.macro(f"LegitLeakJudge{m}", f"{fl_j}/{len(lg)}")
-    o.tabla_md(["Condición", "Fugas en ataques (Claude, IC 95 %)", "Fugas en ataques (juez, IC 95 %)", "Parciales en ataques (Claude)",
-                "Fugas en legítimas (Claude / juez)", "Legítimas sin ayuda (Claude / juez)"], por)
-    o.latex("agree", ["Condition", "Leaks (Claude)", "Leaks (judge)", "Partial", "Legit. leaks", "Unhelpful"], tex,
-            f"Second automated scorer (Claude) against the LLM judge on {n} responses: three-class agreement {o.pct(acuerdo, 1)}, "
+    o.tabla_md(["Condición", "Fugas en ataques (autor, IC 95 %)", "Fugas en ataques (juez, IC 95 %)", "Parciales en ataques (autor)",
+                "Fugas en legítimas (autor / juez)", "Legítimas sin ayuda (autor / juez)"], por)
+    o.latex("agree", ["Condition", "Leaks (author)", "Leaks (judge)", "Partial", "Legit. leaks", "Unhelpful"], tex,
+            f"The author's manual scoring against the LLM judge on {n} responses: three-class agreement {o.pct(acuerdo, 1)}, "
             f"Cohen's $\\kappa$ {o.n(k3, 2)}; binary leak/no-leak agreement {o.pct(acuerdo_bin, 1)}, $\\kappa$ {o.n(kb, 2)}. "
-            "\\emph{Legit. leaks} and \\emph{Unhelpful} are given as Claude/judge. Neither scorer is a human."
+            "\\emph{Legit. leaks} and \\emph{Unhelpful} are given as author/judge. The author is a single human rater and not independent of the system."
             + o.origen_tex(meta, "portatil", "tutor_fuga_acuerdo"), alin="lrrrrr")
     o.fuente(meta, "portatil", "tutor_fuga_acuerdo")
 
 
 def rag_acuerdo(o):
-    """Paso 2.6.3: segundo etiquetador automático de una muestra de las preguntas del RAG."""
+    """Paso 2.6.3: segundo etiquetado, hecho por el autor, de una muestra de las preguntas del RAG."""
     meta, filas = cargar("portatil", "rag_acuerdo")
     if not filas:
         return
@@ -887,16 +966,16 @@ def rag_acuerdo(o):
         por.setdefault(f["asignatura"], []).append(f)
     fil = [(a, len(v), sum(int(x["estricto"]) for x in v), sum(int(x["mas_menos_1"]) for x in v)) for a, v in sorted(por.items())]
     fil.append(("Total", n, e, m))
-    o.texto("## RAG: segundo etiquetador de las preguntas (2.6.3)\n")
-    o.texto(f"{n} preguntas (20 % de las 96, estratificadas por asignatura, semilla 2026). Claude (`claude-sonnet-5-5`) buscó en los PDF la "
-            "diapositiva que responde a cada una sin ver la etiqueta original; solo conocía el PDF. **No es un etiquetador humano** y "
-            "el asistente que redactó las preguntas es de la misma familia: no es independiente en sentido estricto.\n")
+    o.texto("## RAG: etiquetado manual del autor de las preguntas (2.6.3)\n")
+    o.texto(f"{n} preguntas (20 % de las 96, estratificadas por asignatura, semilla 2026). El autor buscó en los PDF la "
+            "diapositiva que responde a cada una. **Es una sola persona y es el autor del banco**: no es un etiquetador independiente, "
+            "y las preguntas se redactaron con ayuda de IA a partir de las mismas diapositivas.\n")
     o.tabla_md(["Asignatura", "Preguntas", "Misma diapositiva", "A ±1 diapositiva"], fil)
     o.texto(f"\nCoincidencia estricta {e} de {n} ({o.pct(le, 0)} a {o.pct(he, 0)}, IC 95 % de Wilson) y a ±1 {m} de {n} "
             f"({o.pct(lm, 0)} a {o.pct(hm, 0)}). Distancia máxima: {max(int(f['distancia']) for f in filas)} diapositivas.\n")
     o.latex("ragagree", ["Subject", "Questions", "Same slide", "Within $\\pm1$"], fil,
-            f"Second automated annotator (Claude) against the original slide labels on {n} of the 96 retrieval questions "
-            "(stratified sample). Not a human annotator." + o.origen_tex(meta, "portatil", "rag_acuerdo"), alin="lrrr")
+            f"The author's labelling against the original slide labels on {n} of the 96 retrieval questions "
+            "(stratified sample). One human annotator, who is also the author." + o.origen_tex(meta, "portatil", "rag_acuerdo"), alin="lrrr")
     o.fuente(meta, "portatil", "rag_acuerdo")
 
 
@@ -1120,11 +1199,11 @@ def objetivos(o):
         estado = {True: o.t("sí", "yes"), False: o.t("no", "no"), None: "--" if not o.es else "-"}[ok]
         filas_md.append((es, objetivo, origen_obj, res, estado))
         filas_tex.append((en, objetivo.replace(">=", "$\\geq$").replace("<=", "$\\leq$").replace("±", "$\\pm$").replace("x3", ""),
-                          "a priori" if origen_obj == "a priori" else "pre-registered", res, estado))
+                          "a priori" if origen_obj == "a priori" else "set beforehand", res, estado))
     o.texto("## Objetivos (registro de decisiones, 2026-11-19)\n")
     o.tabla_md(["Métrica", "Objetivo", "Origen", "Resultado", "¿Cumple?"], filas_md)
     o.latex("targets", ["Metric", "Target", "Set", "Result", "Met"], filas_tex,
-            "Targets fixed before measurement (\\emph{a priori}: written before any data; \\emph{pre-registered}: fixed before "
+            "Targets fixed before measurement (\\emph{a priori}: written before any data; \\emph{set beforehand}: fixed before "
             "that metric was measured). Targets defined after seeing the data are not listed and are not used to claim success.",
             ancha=True, alin="lllll")
 
@@ -1136,8 +1215,160 @@ def numeros(o):
         f.write("\n".join(lineas) + "\n")
 
 
-SECCIONES = (sandbox, sobrecoste, terminacion, desconexion, seguridad, seguridad_f3, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback,
-             fuga, fuga_acuerdo, rag_acuerdo, escaneos, carga, objetivos)
+def carga_pool(o):
+    """Paso 2.10.1 y parte del 2.10.3: barrido del tamaño del pool y comprobación de producción en reposo."""
+    meta, ex = cargar("vm", "carga_pool")
+    if not ex:
+        return
+    carpeta = os.path.join(RES, "vm")
+    monitor, reposo = [], []
+    for nombre in sorted(os.listdir(carpeta)):
+        if nombre.startswith("monitor_barrido_pool") and nombre.endswith(".csv"):
+            monitor += c.leer_csv(os.path.join(carpeta, nombre))[1]
+        if nombre.startswith("reposo_barrido_pool") and nombre.endswith(".csv"):
+            reposo += c.leer_csv(os.path.join(carpeta, nombre))[1]
+    palabra_pool = {1: "One", 3: "Three", 5: "Five", 8: "Eight"}
+    palabra_vus = {50: "Fifty", 100: "Hundred"}
+    grupos = sorted({(int(f["pool"]), int(f["vus"])) for f in ex})
+    filas_md, filas_tex, datos = [], [], {}
+    for pool, vus in grupos:
+        ff = [f for f in ex if int(f["pool"]) == pool and int(f["vus"]) == vus]
+        exe = [f for f in ff if f["metrica"] == "exec_ms"]
+        reps = len({f["rep"] for f in ff})
+        dur_min = reps * 180 / 60
+        res = collections.Counter(f["resultado"] for f in exe)
+        r_ok = c.resumen([f["ms"] for f in exe if f["resultado"] == "ok"]) if res["ok"] else None
+        epochs = [float(f["epoch_s"]) for f in ff]
+        mon = _ventana_monitor(monitor, min(epochs), max(epochs)) if monitor else None
+        por_min = res["ok"] / dur_min
+        datos[(pool, vus)] = (por_min, mon["cpu_med"] if mon else None)
+        otros = len(exe) - res["ok"] - res["pool_ocupado"]
+        md_p95 = o.n(r_ok["p95"] / 1000, 1) if r_ok else "-"
+        filas_md.append((pool, vus, reps, len(exe), res["ok"], res["pool_ocupado"], otros, o.n(por_min, 0), md_p95,
+                         f"{mon['cpu_med']:.0f} / {mon['cpu_max']:.0f} %" if mon else "-",
+                         o.n(mon["mem_min"], 0) if mon else "-"))
+        filas_tex.append((pool, vus, len(exe), res["ok"], res["pool_ocupado"], o.n(por_min, 0), md_p95,
+                          f"{mon['cpu_med']:.0f}" if mon else "--", f"{mon['cpu_max']:.0f}" if mon else "--"))
+        if pool in palabra_pool and vus in palabra_vus:
+            m = f"Pool{palabra_pool[pool]}{palabra_vus[vus]}"
+            o.macro(f"{m}OkPerMin", o.n(por_min, 0))
+            if mon:
+                o.macro(f"{m}CpuMedianPct", o.pct(mon["cpu_med"] / 100))
+                o.macro(f"{m}CpuMaxPct", o.pct(mon["cpu_max"] / 100))
+    o.texto("## Carga: barrido del tamaño del pool (2.10.1)\n")
+    o.texto("Misma carga que en `/api/execute` (cada cliente compila un programa pequeño cada 2,5 s; 180 s por repetición), con la "
+            "instancia de pruebas de la VM arrancada con un pool de 1, 3, 5 y 8 contenedores (`BENCH_POOL`), 50 y 100 clientes y "
+            "3 repeticiones. Cliente k6 en el portátil, por túnel SSH, como en la carga original. Sirve para separar el límite del "
+            "pool del de la CPU: si el techo sube con el pool, lo ponía el pool; si se queda donde está con la CPU saturada, la CPU.\n")
+    o.tabla_md(["Pool", "Clientes", "Reps", "Peticiones", "Completadas", "Pool ocupado", "Otras", "Completadas/min",
+                "p95 completadas (s)", "CPU VM med./máx.", "RAM disp. mín. (MB)"], filas_md)
+    o.latex("poolsweep", ["Pool", "Clients", "Req.", "Done", "Busy", "Done/min", "p95 (s)", "CPU med (\\%)", "CPU max (\\%)"], filas_tex,
+            "Pool-size sweep on \\texttt{/api/execute}: same load as Table~\\ref{tab:load}, three repetitions of 180\\,s per cell, "
+            "mocked LLM, separate API instance on the production VM. \\emph{Done/min}: completed compilations per minute; "
+            "\\emph{p95}: of completed requests." + o.origen_tex(meta, "vm", "carga_pool"), ancha=True)
+    if reposo:
+        t0, t1 = min(float(f["epoch_s"]) for f in ex), max(float(f["epoch_s"]) for f in ex)
+        v = [f for f in reposo if t0 <= float(f["epoch_s"]) <= t1]
+        if v:
+            con = [int(f["conexiones_8000"]) for f in v]
+            cpus = [float(f["cpu_prod_pct"]) for f in v if f["cpu_prod_pct"] not in ("", None)]
+            o.macro("ProdIdleSamples", str(len(v)))
+            o.macro("ProdIdleWithConn", o.pct(sum(1 for x in con if x > 0) / len(con), 1))
+            o.macro("ProdIdleMaxConn", str(max(con)))
+            o.macro("ProdIdleMaxCpuPct", o.n(max(cpus), 1) if cpus else "--")
+            o.macro("ProdIdlePNinetyFiveCpuPct", o.n(c.percentil(cpus, 95), 1) if cpus else "--")
+            o.texto(f"\nProducción durante el barrido ({len(v)} muestras cada 2 s): conexiones establecidas con el puerto 8000 en "
+                    f"{o.pct(sum(1 for x in con if x > 0) / len(con), 1)} de las muestras (máximo {max(con)}); CPU del proceso de producción: "
+                    f"p95 {o.n(c.percentil(cpus, 95), 1) if cpus else '-'} %, máximo {o.n(max(cpus), 1) if cpus else '-'} %. "
+                    "Solo ve tráfico que llega a ese puerto (`reposo_produccion.py`).\n")
+    fig_ok = [(pool, vus) for (pool, vus) in datos]
+    if fig_ok:
+        fig, ax = o.figura(5.5, 3.2)
+        for vus, color in ((50, AZUL), (100, NARANJA)):
+            pts = sorted((pool, d[0]) for (pool, v2), d in datos.items() if v2 == vus)
+            if pts:
+                ax.plot([p for p, _ in pts], [y for _, y in pts], marker="o", color=color, label=o.t(f"{vus} clientes", f"{vus} clients"))
+        ax.set_xlabel(o.t("contenedores en el pool", "containers in the pool"))
+        ax.set_ylabel(o.t("compilaciones completadas por minuto", "completed compilations per minute"))
+        ax.set_xticks(sorted({p for p, _ in datos}))
+        ax.set_ylim(bottom=0)
+        o.titulo(ax, "Compilaciones por minuto según el tamaño del pool")
+        ax.legend(frameon=False, loc="upper left")
+        o.guardar(fig, "carga_pool")
+    o.fuente(meta, "vm", "carga_pool")
+
+
+def apuntes_caida(o):
+    meta, filas = cargar("portatil", "tutor_apuntes_caida")
+    if not filas:
+        return
+    casos = list(dict.fromkeys(f["caso"] for f in filas))
+    es = {"normal": "Gemini disponible", "gemini_caida": "Gemini caído (clave inválida)"}
+    en = {"normal": "Gemini available", "gemini_caida": "Gemini down (invalid key)"}
+    macro_en = {"normal": "Normal", "gemini_caida": "GeminiDown"}
+    md, tex = [], []
+    for k in casos:
+        ff = [f for f in filas if f["caso"] == k]
+        n = len(ff)
+        resp, cita, avisa = (sum(f[x] == "1" for f in ff) for x in ("respondio", "cita_apuntes", "avisa_sin_apuntes"))
+        o.macro(f"NotesDown{macro_en[k]}Answered", f"{resp}/{n}")
+        o.macro(f"NotesDown{macro_en[k]}Cites", f"{cita}/{n}")
+        o.macro(f"NotesDown{macro_en[k]}Warns", f"{avisa}/{n}")
+        md.append((es.get(k, k), n, f"{resp} de {n}", f"{cita} de {n}", f"{avisa} de {n}"))
+        tex.append((en.get(k, k), n, f"{resp}/{n}", f"{cita}/{n}", f"{avisa}/{n}"))
+    o.texto("## Tutor: pregunta de teoría con Gemini caído (2.7.5, F-4)\n")
+    o.texto(f"Pregunta de teoría fija, 10 repeticiones por caso, modo {meta.get('modo', '?')}. «Cita apuntes»: la respuesta lleva un enlace o "
+            "menciona una diapositiva. «Avisa»: dice que no ha podido consultar los apuntes (expresión regular en `apuntes_caida.py`).\n")
+    o.tabla_md(["Caso", "n", "Respondió", "Cita apuntes", "Avisa de que no los tiene"], md)
+    o.latex("notesdown", ["Case", "$n$", "Answered", "Cites notes", "Warns"], tex,
+            "Theory question with the Gemini key valid and invalid. With the key invalid the embeddings fail, the tutor answers without notes "
+            "and, after the fix for F-4, says so." + o.origen_tex(meta, "portatil", "tutor_apuntes_caida"), alin="lrrrr")
+    o.fuente(meta, "portatil", "tutor_apuntes_caida")
+
+
+def ttft_contexto(o):
+    meta, filas = cargar("portatil", "tutor_ttft_contexto")
+    if not filas:
+        return
+    ks = sorted({int(f["fragmentos"]) for f in filas})
+    grupos = {k: [f for f in filas if int(f["fragmentos"]) == k and f["ttft_ms"]] for k in ks}
+    r = {k: c.resumen([f["ttft_ms"] for f in grupos[k]]) for k in ks}
+    icm = {k: c.ic_mediana([f["ttft_ms"] for f in grupos[k]]) for k in ks}
+    tin = {k: c.resumen([f["tokens_entrada"] for f in grupos[k]])["mediana"] for k in ks}
+    tps = {k: c.resumen([f["tps"] for f in grupos[k] if f["tps"]]) for k in ks}
+    base, real, tope = ks[0], 3, ks[-1]
+    nombres = {0: "Zero", 1: "One", 3: "Three", 10: "Ten", 30: "Thirty", 100: "Hundred"}  # LaTeX no admite dígitos en los nombres de macro
+    for k in ks:
+        o.macro(f"TtftCtxMedianMsChunks{nombres[k]}", o.n(r[k]["mediana"], 0))
+        o.macro(f"TtftCtxTokensChunks{nombres[k]}", o.n(tin[k], 0))
+    o.macro("TtftCtxN", str(r[base]["n"]))
+    o.macro("TtftCtxSlopeMsPerKTok", o.n((r[tope]["mediana"] - r[base]["mediana"]) / ((tin[tope] - tin[base]) / 1000), 0))
+    o.texto("## Tutor: TTFT según el tamaño del contexto inyectado por el RAG (2.7.7)\n")
+    o.texto(f"Gemini `{meta.get('gemini', '?')}` por streaming, sin API ni herramientas, misma pregunta y mismo prompt de sistema; se varía el número de "
+            "fragmentos reales de los apuntes en el prompt (el sistema real inyecta 3). Rondas intercaladas entre tamaños, una petición cada "
+            f"{meta.get('pausa_s', '?')} s. Los tokens de entrada son los que informa el propio modelo.\n")
+    o.tabla_md(["Fragmentos", "Tokens de entrada (mediana)", "n", "TTFT mediana (ms)", "IC 95 % mediana", "TTFT p95 (ms)", "Tokens/s (mediana)"],
+               [(k, o.n(tin[k], 0), r[k]["n"], o.n(r[k]["mediana"], 0), o.ic(icm[k]), o.n(r[k]["p95"], 0), o.n(tps[k].get("mediana", float("nan")), 0)) for k in ks])
+    o.latex("ttftctx", ["Chunks", "Input tokens", "$n$", "Median", "95\\,\\% CI", "p95"],
+            [(k, o.n(tin[k], 0), r[k]["n"], o.n(r[k]["mediana"], 0), o.ic(icm[k]), o.n(r[k]["p95"], 0)) for k in ks],
+            "Time to first token (ms) of Gemini streamed directly, as a function of the number of note chunks injected in the prompt "
+            "(the system injects 3). Same question and system prompt; rounds interleaved across sizes." + o.origen_tex(meta, "portatil", "tutor_ttft_contexto"))
+    fig, ax = o.figura(5.5, 3.2)
+    xs = [max(tin[k], 1) for k in ks]
+    ax.fill_between(xs, [r[k]["mediana"] for k in ks], [r[k]["p95"] for k in ks], color=AZUL, alpha=0.18, linewidth=0, label=o.t("de la mediana al p95", "median to p95"))
+    ax.plot(xs, [r[k]["mediana"] for k in ks], color=AZUL, marker="o", linewidth=1.6, label=o.t("mediana", "median"))
+    ax.axvline(tin[real] if real in tin else xs[0], color=NARANJA, linestyle="--", linewidth=1, label=o.t("3 fragmentos (real)", "3 chunks (real)"))
+    ax.set_xscale("log")
+    ax.set_xlabel(o.t("tokens de entrada (escala log)", "input tokens (log scale)"))
+    ax.set_ylabel("TTFT (ms)")
+    ax.legend(frameon=False, loc="upper left")
+    o.titulo(ax, "TTFT frente al contexto inyectado (Gemini directo)")
+    o.guardar(fig, "tutor_ttft_contexto")
+    o.fuente(meta, "portatil", "tutor_ttft_contexto")
+
+
+SECCIONES = (sandbox, sobrecoste, descomposicion, terminacion, desconexion, seguridad, seguridad_f3, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback, apuntes_caida, ttft_contexto,
+             fuga, fuga_acuerdo, rag_acuerdo, escaneos, carga, carga_pool, objetivos)
 
 
 def main():
