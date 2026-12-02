@@ -1,0 +1,22 @@
+{
+  "upload_type": "software",
+  "title": "TutorIA: Socratic tutor with a sandboxed execution environment and retrieval over course slides",
+  "description": "Source code of TutorIA, an LLM tutor for introductory C++ and Linux courses that runs untrusted student code in single-use Docker containers kept in a Warm Pool, plus the benchmark scripts (bench/) and raw CSV measurements used in the accompanying technical report on isolation versus interactive latency.",
+  "creators": [
+    {
+      "name": "Arrabal Gutiérrez, Luis",
+      "orcid": "0009-0004-8690-1009"
+    }
+  ],
+  "license": "MIT",
+  "access_right": "open",
+  "keywords": [
+    "LLM tutoring",
+    "code sandboxing",
+    "Docker",
+    "Warm Pool",
+    "retrieval-augmented generation",
+    "guardrails",
+    "performance evaluation"
+  ]
+}
