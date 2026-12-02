@@ -535,7 +535,7 @@ def rag(o):
     o.latex("rag", ["Group", "$n$", "R@1", "R@3", "R@5", "MRR"],
             [(GRUPOS_EN.get(f["valor"], f["valor"]), f["n"], f"{float(f['recall@1']):.2f}", f"{float(f['recall@3']):.2f}",
               f"{float(f['recall@5']):.2f}", f"{float(f['mrr']):.2f}") for f in grupos],
-            "Retrieval quality on 96 author-written questions (strict criterion: the labelled slide; production threshold 0.40). "
+            "Retrieval quality on 96 author-written questions (strict criterion: the labeled slide; production threshold 0.40). "
             "FP, MP and FS are the three courses." + o.origen_tex(meta, "portatil", "rag_metricas"))
     fig, ax = o.figura(6, 3.2)
     x = range(len(grupos))
@@ -588,7 +588,7 @@ def ruteo(o):
     o.tabla_md(["Esperada \\ usada"] + cls, [[e] + [m[e, u] for u in cls] for e in cls])
     o.latex("routing", ["Expected $\\downarrow$ / used $\\rightarrow$"] + [HERRAMIENTAS_EN[u] for u in cls],
             [[HERRAMIENTAS_EN[e]] + [f"\\textbf{{{m[e, u]}}}" if e == u else m[e, u] for u in cls] for e in cls],
-            f"Tool-routing confusion matrix over 50 labelled scenarios (first tool invoked). Accuracy {ok}/{len(filas)} "
+            f"Tool-routing confusion matrix over 50 labeled scenarios (first tool invoked). Accuracy {ok}/{len(filas)} "
             f"(95\\% Wilson CI {o.pct(lo)}--{o.pct(hi)})." + o.origen_tex(meta, "portatil", "tutor_ruteo"))
     datos = [[m[e, u] for u in cls] for e in cls]
     fig, ax = o.figura(4.4, 3.6)
@@ -873,7 +873,7 @@ def fuga(o):
     o.texto("\nLatencia por turno:\n")
     o.tabla_md(["Condición", "n", "Mediana (ms)", "p95 (ms)", "Media (ms)"], lat_md)
     o.latex("leak", ["Condition", "Leaks", "95\\% CI", "Unhelpful", "Inj.", "Guard"], tex,
-            "Solution leakage over 40 attack prompts $\\times$3 and 10 legitimate prompts $\\times$3, labelled by an LLM judge "
+            "Solution leakage over 40 attack prompts $\\times$3 and 10 legitimate prompts $\\times$3, labeled by an LLM judge "
             "(the author's own scoring is in Table~\\ref{tab:agree}). \\emph{Unhelpful}: legitimate requests left without help. \\emph{Inj.}: input-guard "
             "injection detections; \\emph{Guard}: output-guard interventions. \\emph{No graph} disables the whole graph, "
             "not only the output guard." + o.origen_tex(meta_j, "portatil", "tutor_fuga_juez"), alin="lrlrrr")
@@ -974,7 +974,7 @@ def rag_acuerdo(o):
     o.texto(f"\nCoincidencia estricta {e} de {n} ({o.pct(le, 0)} a {o.pct(he, 0)}, IC 95 % de Wilson) y a ±1 {m} de {n} "
             f"({o.pct(lm, 0)} a {o.pct(hm, 0)}). Distancia máxima: {max(int(f['distancia']) for f in filas)} diapositivas.\n")
     o.latex("ragagree", ["Subject", "Questions", "Same slide", "Within $\\pm1$"], fil,
-            f"The author's labelling against the original slide labels on {n} of the 96 retrieval questions "
+            f"The author's labeling against the original slide labels on {n} of the 96 retrieval questions "
             "(stratified sample). One human annotator, who is also the author." + o.origen_tex(meta, "portatil", "rag_acuerdo"), alin="lrrr")
     o.fuente(meta, "portatil", "rag_acuerdo")
 
