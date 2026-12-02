@@ -1,0 +1,16 @@
+cff-version: 1.2.0
+message: "Si usas este software, cítalo con estos metadatos."
+title: "TutorIA: Socratic tutor with a sandboxed execution environment and retrieval over course slides"
+authors:
+  - family-names: "Arrabal Gutiérrez"
+    given-names: "Luis"
+    orcid: "https://orcid.org/0009-0004-8690-1009"
+license: MIT
+repository-code: "https://github.com/LuisArrabalGutierrez/tutor-ai"
+type: software
+keywords:
+  - LLM tutoring
+  - code sandboxing
+  - Docker
+  - retrieval-augmented generation
+  - guardrails
