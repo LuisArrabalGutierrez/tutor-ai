@@ -19,25 +19,39 @@ SUPABASE_KEY = os.getenv("SUPABASE_KEY")
 client_google = genai.Client(api_key=GOOGLE_API_KEY) if GOOGLE_API_KEY else None
 supabase = create_client(SUPABASE_URL, SUPABASE_KEY) if (SUPABASE_URL and SUPABASE_KEY) else None
 
-# Caché en memoria para evitar llamadas redundantes a la API de Embeddings de Google
+# Caché en memoria para evitar llamadas redundantes a la API de Embeddings de Google.
+# La función cacheada lanza la excepción si falla: lru_cache no guarda excepciones, así un fallo puntual
+# de Google no deja la pregunta sin apuntes hasta reiniciar (antes se cacheaba el None).
 @lru_cache(maxsize=512)
+def _embedding_de_google(texto: str) -> Tuple[float, ...]:
+    result = client_google.models.embed_content(
+        model="gemini-embedding-001",
+        contents=texto,
+        config=types.EmbedContentConfig(
+            task_type="RETRIEVAL_QUERY",
+            output_dimensionality=768
+        )
+    )
+    return tuple(result.embeddings[0].values)
+
+
 def _get_embedding_cached(texto: str) -> Optional[Tuple[float, ...]]:
-    """Obtiene el embedding de la pregunta mediante Google GenAI con caché LRU."""
+    """Embedding de la pregunta con Google GenAI y caché LRU. None si Google no responde."""
     if not client_google:
         return None
     try:
-        result = client_google.models.embed_content(
-            model="gemini-embedding-001",
-            contents=texto,
-            config=types.EmbedContentConfig(
-                task_type="RETRIEVAL_QUERY",
-                output_dimensionality=768
-            )
-        )
-        return tuple(result.embeddings[0].values)
+        return _embedding_de_google(texto)
     except Exception as e:
         print(f"⚠️ [RAG] Error al generar embedding con Google GenAI: {e}", file=sys.stderr)
         return None
+
+# El índice se construyó con gemini-embedding-001 (768 dimensiones) y Groq no ofrece embeddings, así que no hay
+# respaldo vectorial posible sin reindexar. Lo que sí se evita es responder sin apuntes sin decirlo (F-4).
+SIN_APUNTES = (
+    "AVISO: los apuntes oficiales no están disponibles ahora mismo (el servicio de búsqueda no responde). "
+    "Dile al alumno al empezar tu respuesta que no has podido consultar los apuntes y que respondes con "
+    "conocimiento general. No inventes diapositivas ni enlaces. Guía con pedagogía socrática."
+)
 
 # Caché LRU de resultados de búsqueda completa para preguntas comunes
 _RESULT_CACHE = {}
@@ -61,7 +75,7 @@ def search_theory_logic(pregunta: str) -> str:
         # 1. Obtener Vector (Caché LRU integrada)
         vector_tuple = _get_embedding_cached(clave_cache)
         if not vector_tuple:
-            return "No se pudo conectar con el servicio de teoría. Explica el concepto directamente con pedagogía socrática."
+            return SIN_APUNTES
 
         vector_pregunta = list(vector_tuple)
 
