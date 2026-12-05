@@ -37,6 +37,16 @@ def disk_opts() -> list[str]:
     ]
 
 
+def runtime_opts() -> list[str]:
+    """Runtime OCI de los contenedores del sandbox. Vacío usa el de Docker (runc).
+
+    SANDBOX_RUNTIME=runsc los ejecuta bajo gVisor: el programa del alumno habla con un kernel en espacio de
+    usuario y no con el del host. El runtime debe estar registrado en el demonio (`runtimes` de daemon.json).
+    """
+    runtime = os.getenv("SANDBOX_RUNTIME", "").strip()
+    return ["--runtime", runtime] if runtime else []
+
+
 def _log(msg: str) -> None:
     # stderr: el servidor MCP usa stdout para el protocolo, no se puede imprimir ahí
     print(msg, file=sys.stderr, flush=True)
@@ -81,6 +91,7 @@ class WarmPoolManager:
             "--cpus", "0.5",
             "--pids-limit", "64",
             "--cap-drop", "ALL",
+            *runtime_opts(),
             *security_opts(),
             *disk_opts(),
             IMAGE,

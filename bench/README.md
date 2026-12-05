@@ -42,6 +42,7 @@ Hace falta Docker, k6 para la carga y, para los escaneos, salida a internet para
 | :--- | :--- | :--- | :--- |
 | 2.1 | Arranque en frío, Warm Pool, reciclado y ráfagas | `$PY sandbox/arranque.py todo` | `sandbox_frio`, `sandbox_pool`, `sandbox_rafagas` |
 | 2.2 | Sobrecoste frente a compilar en la máquina | `$PY sandbox/sobrecoste.py` | `sandbox_sobrecoste` |
+| 2.10.2 | gVisor frente a runc (misma sesión; necesita `runsc` registrado en Docker) | `SANDBOX_RUNTIME=runsc BENCH_ENTORNO=vm_gvisor $PY sandbox/arranque.py todo` y lo mismo con `sobrecoste.py`, `terminacion.py` y `seguridad/bateria.py`; control sin `SANDBOX_RUNTIME` y con `BENCH_ENTORNO=vm_runc_control` | `vm_gvisor/*`, `vm_runc_control/*`; memoria y terminal: `BENCH_ENTORNO=vm_gvisor_extra $PY sandbox/gvisor_extra.py` → `vm_gvisor_extra/*` |
 | 2.3 | Bucle infinito: tiempo hasta responder y limpieza | `$PY sandbox/terminacion.py` | `sandbox_terminacion` |
 | 2.3.3 | El cliente corta la conexión a mitad de una ejecución (portátil, pool de 1) | `$PY sandbox/desconexion.py` | `sandbox_desconexion` |
 | 2.2b | Descomposición del sobrecoste por fases (VM) | `$PY sandbox/descomposicion.py` | `sandbox_descomposicion` |

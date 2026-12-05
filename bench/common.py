@@ -24,9 +24,10 @@ BANDERAS_POOL = [
 
 
 def banderas_seguridad() -> list:
+    banderas = ["--runtime", os.environ["SANDBOX_RUNTIME"]] if os.getenv("SANDBOX_RUNTIME") else []
     if os.getenv("SANDBOX_NO_NEW_PRIVILEGES", "1") == "0":
-        return []
-    return ["--security-opt", "no-new-privileges"]
+        return banderas
+    return banderas + ["--security-opt", "no-new-privileges"]
 
 
 def usar_backend(prefijo: str = "bench_warm_", tam: int = 3) -> None:
@@ -96,6 +97,7 @@ def metadatos(extra: dict = None) -> dict:
         "ram_gib": _ram_gib(),
         "kernel": platform.release(),
         "docker": _cmd("docker", "version", "--format", "{{.Server.Version}}"),
+        "runtime": os.getenv("SANDBOX_RUNTIME") or "runc",
         "python": platform.python_version(),
     }
     meta.update(extra or {})

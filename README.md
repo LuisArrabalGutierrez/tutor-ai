@@ -153,13 +153,14 @@ Banco de pruebas en [`bench/`](bench/) (cómo repetir cada medida en [`bench/REA
 | :--- | :--- |
 | Arranque de un contenedor | 258 ms en frío frente a 90 ms con el Warm Pool, un 65 % menos (mediana, n=30) |
 | Coste del aislamiento | entre 0,45 y 0,86 s más por ejecución que en el host |
+| gVisor frente a runc | el arranque no cambia (254 frente a 265 ms en frío); compilar y ejecutar cuesta x1,12 a x1,76 más; la batería de ataques sigue en 100 de 100; la terminal abre en el mismo tiempo, pero cada contenedor inactivo ocupa unas tres veces más memoria del host. Se activa con `SANDBOX_RUNTIME=runsc` |
 | Capacidad | unas 64 compilaciones por minuto con el pool de 3; con más demanda se responde «ocupado», sin errores 5xx. Con pools de 5 y 8 no sube: es compatible con un techo de CPU, no demostrado |
 | Ataques contenidos | 80 de 100 en la versión medida (fallaba el disco); 100 de 100 con el arreglo del disco, ya desplegado |
 | RAG (96 preguntas, escritas con ayuda de IA) | la diapositiva correcta está entre las 5 primeras en el 97 % (MRR 0,86) |
 | Ruteo de herramientas | 40 de 50 escenarios (también escritos con ayuda de IA) |
 | Tiempo hasta el primer token | mediana de 400 ms sin herramienta; con búsqueda en apuntes, mediana de 4,2 s y p95 de 13 s |
 
-Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3 y F-7 están corregidos y desplegados; F-5 y F-8 son riesgos aceptados; F-4 (aviso al alumno) y F-6 (cancelar la ejecución al cerrar la página) están corregidos en la rama `fix/f4-f6-embeddings-y-desconexion`, sin desplegar.
+Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3, F-4 (aviso al alumno), F-6 (cancelar la ejecución al cerrar la página) y F-7 están corregidos y desplegados; F-5 y F-8 son riesgos aceptados.
 
 ---
 

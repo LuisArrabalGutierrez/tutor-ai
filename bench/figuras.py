@@ -159,6 +159,7 @@ class Salida:
     def origen_tex(meta, entorno, nombre):
         """Origen para el caption de una tabla del artículo."""
         nombre = nombre.replace("_", "\\_")
+        entorno = entorno.replace("_", "\\_")
         return f" Source: \\texttt{{{entorno}/{nombre}.csv}}, commit \\texttt{{{meta.get('commit', '?')[:7]}}}."
 
 
@@ -315,6 +316,12 @@ def descomposicion(o):
     o.macro("DecompEmptyExecMedianMs", o.n(vacio["mediana"], 0))
     o.macro("DecompEmptyExecMinMs", o.n(vacio["min"], 0))
     o.macro("DecompEmptyExecMaxMs", o.n(vacio["max"], 0))
+    altos = [x for x in volc if x >= 130]
+    o.macro("DecompCopyInMedianMs", o.n(c.resumen(volc)["mediana"], 0))
+    o.macro("DecompGroupLowMs", o.n(c.resumen([x for x in volc if x < 130])["mediana"], 0))
+    o.macro("DecompGroupHighMs", o.n(c.resumen(altos)["mediana"], 0))
+    o.macro("DecompCompileMinS", o.n(min(med[p]["compilar_ms"] for p in progs) / 1000, 1))
+    o.macro("DecompCompileMaxS", o.n(max(med[p]["compilar_ms"] for p in progs) / 1000, 1))
     o.texto("## Sandbox: descomposición del tiempo por fases (2.2b)\n")
     o.texto(f"Misma cadena de órdenes que `services/compiler.py`, con un contenedor del pool (cuota {meta.get('cpus', '?')} CPU). Medianas en ms, "
             "compilar y ejecutar medidos por separado. `exec` vacío: un `docker exec true`, el coste fijo de cualquier `exec`.\n")
@@ -405,6 +412,139 @@ def desconexion(o):
     o.fuente(meta, "portatil", "sandbox_desconexion")
 
 
+def gvisor(o):
+    """Paso 2.10.2: el mismo banco con runc (control) y con gVisor (runsc), en la misma sesión y con el mismo código."""
+    runc, runsc = "vm_runc_control", "vm_gvisor"
+    meta, frio_a = cargar(runc, "sandbox_frio")
+    meta_b, frio_b = cargar(runsc, "sandbox_frio")
+    if not frio_a or not frio_b:
+        return
+    def col(entorno, nombre, campo, filtro=None):
+        _, ff = cargar(entorno, nombre)
+        if not ff:
+            return []
+        return [float(f[campo]) for f in validas(ff) if filtro is None or filtro(f)]
+    medidas = [("Cold", "Arranque en frío", "Cold start", "sandbox_frio", "total_ms", None),
+               ("Pool", "Warm Pool (pedir + `exec`)", "Warm Pool", "sandbox_pool", "total_ms", None),
+               ("Recycle", "Reciclado tras usar", "Recycling", "sandbox_pool", "reciclado_ms", None),
+               ("BurstTen", "Ráfaga de 10: espera", "Burst of 10: wait", "sandbox_rafagas", "espera_ms", lambda f: int(f["rafaga"]) == 10)]
+    nombre_en = {"hola": "Hello world", "mediano": "Medium file", "makefile": "Makefile project", "calculo": "Compute-bound"}
+    macro_en = {"hola": "Hello", "mediano": "Medium", "makefile": "Makefile", "calculo": "Compute"}
+    _, sob = cargar(runc, "sandbox_sobrecoste")
+    for p in dict.fromkeys(f["programa"] for f in (sob or [])):
+        medidas.append((macro_en.get(p, p.title()), f"Compilar y ejecutar `{p}`", f"Compile and run: {nombre_en.get(p, p)}", "sandbox_sobrecoste", "ms",
+                        (lambda p: lambda f: f["programa"] == p and f["via"] == "sandbox")(p)))
+    medidas.append(("Loop", "Bucle infinito hasta la respuesta", "Infinite loop until answered", "sandbox_terminacion", "total_ms", lambda f: f["caso"] == "bucle"))
+    filas_md, filas_tex, razones = [], [], []
+    for clave, es, en, fichero, campo, filtro in medidas:
+        a, b = col(runc, fichero, campo, filtro), col(runsc, fichero, campo, filtro)
+        if len(a) < 2 or len(b) < 2:
+            continue
+        ra, rb = c.resumen(a), c.resumen(b)
+        razon = rb["mediana"] / ra["mediana"]
+        ic = c.ic_cociente_medianas(b, a)
+        razones.append((o.t(es.replace('`', ''), en), razon))
+        o.macro(f"Gvisor{clave}RuncMs", o.n(ra["mediana"], 0))
+        o.macro(f"Gvisor{clave}Ms", o.n(rb["mediana"], 0))
+        o.macro(f"Gvisor{clave}Ratio", f"{razon:.2f}")
+        o.macro(f"Gvisor{clave}DeltaMs", o.n(rb["mediana"] - ra["mediana"], 0))
+        filas_md.append((es, ra["n"], o.n(ra["mediana"], 0), o.n(rb["mediana"], 0), f"x{razon:.2f}".replace(".", ","), o.ic(ic, 2)))
+        filas_tex.append((en, ra["n"], o.n(ra["mediana"], 0), o.n(rb["mediana"], 0), f"{razon:.2f}$\\times$", o.ic(ic, 2)))
+    extra = "vm_gvisor_extra"
+    _, term = cargar(extra, "gvisor_terminal")
+    meta_x, mem = cargar(extra, "gvisor_memoria")
+    if term:
+        a = [float(f["ms"]) for f in validas(term) if f["runtime"] == "runc"]
+        b = [float(f["ms"]) for f in validas(term) if f["runtime"] == "runsc"]
+        ra, rb = c.resumen(a), c.resumen(b)
+        razon, ic = rb["mediana"] / ra["mediana"], c.ic_cociente_medianas(b, a)
+        razones.append((o.t("Terminal: abrir y responder", "Terminal: open and answer"), razon))
+        o.macro("GvisorTermRuncMs", o.n(ra["mediana"], 0))
+        o.macro("GvisorTermMs", o.n(rb["mediana"], 0))
+        o.macro("GvisorTermRatio", f"{razon:.2f}")
+        filas_md.append(("Terminal: abrir y responder (repeticiones alternadas)", ra["n"], o.n(ra["mediana"], 0), o.n(rb["mediana"], 0), f"x{razon:.2f}".replace(".", ","), o.ic(ic, 2)))
+        filas_tex.append(("Terminal: open and answer (alternated)", ra["n"], o.n(ra["mediana"], 0), o.n(rb["mediana"], 0), f"{razon:.2f}$\\times$", o.ic(ic, 2)))
+    _, perfil = cargar(extra, "gvisor_perfil")
+    if perfil:
+        nombres = {"syscall": ("Llamadas al sistema (2e6 `getppid`)", "System calls (2M \\texttt{getppid})", "Syscall"),
+                   "ficheros": ("Ficheros (20 000 abrir, escribir y cerrar)", "Files (20k open, write, close)", "Files"),
+                   "procesos": ("Procesos (300 `fork` y `exec`)", "Processes (300 fork and exec)", "Procs")}
+        md_p, tex_p = [], []
+        for k, (es, en, mac) in nombres.items():
+            a = [float(f["ms"]) for f in perfil if f["runtime"] == "runc" and f["carga"] == k]
+            b = [float(f["ms"]) for f in perfil if f["runtime"] == "runsc" and f["carga"] == k]
+            if len(a) < 2 or len(b) < 2:
+                continue
+            ra, rb = c.resumen(a), c.resumen(b)
+            razon, ic = rb["mediana"] / ra["mediana"], c.ic_cociente_medianas(b, a)
+            o.macro(f"GvisorProf{mac}Ratio", f"{razon:.1f}")
+            md_p.append((es, ra["n"], o.n(ra["mediana"], 0), o.n(rb["mediana"], 0), f"x{razon:.1f}".replace(".", ","), o.ic(ic, 1)))
+            tex_p.append((en, ra["n"], o.n(ra["mediana"], 0), o.n(rb["mediana"], 0), f"{razon:.1f}$\\times$", o.ic(ic, 1)))
+        meta_p = cargar(extra, "gvisor_perfil")[0]
+        o.texto("\n### Perfil: dónde está el sobrecoste\n")
+        o.tabla_md(["Microcarga dentro del contenedor", "n", "runc (ms)", "gVisor (ms)", "Cociente", "IC 95 %"], md_p)
+        o.latex("gvisorprof", ["Micro-benchmark", "$n$", "runc", "gVisor", "Ratio", "95\\,\\% CI"], tex_p,
+                "Micro-benchmarks run inside a pool-style container, runtimes alternated, total time in ms. The CI is the bootstrap interval of the ratio of medians." + o.origen_tex(meta_p, extra, "gvisor_perfil"))
+    memoria_md = None
+    if mem:
+        kib = {rt: [int(f["kib_por_contenedor"]) for f in mem if f["runtime"] == rt] for rt in ("runc", "runsc")}
+        mc, ms_ = c.resumen(kib["runc"]), c.resumen(kib["runsc"])
+        o.macro("GvisorMemRuncMiB", o.n(mc["mediana"] / 1024, 1))
+        o.macro("GvisorMemMiB", o.n(ms_["mediana"] / 1024, 1))
+        o.macro("GvisorMemRuncMinMiB", o.n(mc["min"] / 1024, 1))
+        o.macro("GvisorMemRuncMaxMiB", o.n(mc["max"] / 1024, 1))
+        o.macro("GvisorMemMinMiB", o.n(ms_["min"] / 1024, 1))
+        o.macro("GvisorMemMaxMiB", o.n(ms_["max"] / 1024, 1))
+        o.macro("GvisorMemReps", str(mc["n"]))
+        memoria_md = (mc, ms_)
+    o.texto("## Sandbox: gVisor frente a runc (2.10.2)\n")
+    o.texto("Mismas órdenes y mismo código (copia del backend con `SANDBOX_RUNTIME`) en la VM de producción, en la misma sesión: primero runc "
+            "(control) y después `runsc`. Medianas en ms; el IC es el bootstrap del cociente de medianas (gVisor / runc).\n")
+    o.tabla_md(["Medida", "n", "runc (ms)", "gVisor (ms)", "Cociente", "IC 95 % del cociente"], filas_md)
+    o.latex("gvisor", ["Measurement", "$n$", "runc", "gVisor", "Ratio", "95\\,\\% CI"], filas_tex,
+            "Same measurements with runc (control) and gVisor (\\texttt{runsc}), medians in ms, same code and same session on the production VM. "
+            "The CI is the 95\\,\\% percentile bootstrap interval of the ratio of medians (gVisor / runc)." + o.origen_tex(meta_b, runsc, "sandbox_frio"))
+    if memoria_md:
+        mc, ms_ = memoria_md
+        o.texto(f"\nMemoria del host por contenedor inactivo (10 contenedores con las banderas del pool, {mc['n']} repeticiones alternadas, "
+                f"`MemAvailable` del host): runc mediana {o.n(mc['mediana'] / 1024, 1)} MiB (rango {o.n(mc['min'] / 1024, 1)} a {o.n(mc['max'] / 1024, 1)}), "
+                f"runsc mediana {o.n(ms_['mediana'] / 1024, 1)} MiB (rango {o.n(ms_['min'] / 1024, 1)} a {o.n(ms_['max'] / 1024, 1)}). "
+                "La VM de producción seguía sirviendo, así que el rango de runc incluye ruido (una repetición salió negativa).\n")
+    macros_seg = {}
+    for nombre_ent, etiqueta in ((runc, "RuncControl"), (runsc, "Gvisor")):
+        _, bat = cargar(nombre_ent, "seguridad_bateria")
+        if not bat:
+            continue
+        ataques = list(dict.fromkeys(f["ataque"] for f in bat))
+        cont = {a: (sum(f["contenido"] == "1" for f in bat if f["ataque"] == a), sum(1 for f in bat if f["ataque"] == a)) for a in ataques}
+        tot, n = sum(k for k, _ in cont.values()), sum(m for _, m in cont.values())
+        lo, hi = c.wilson(tot, n)
+        o.macro(f"{etiqueta}ContainedRuns", str(tot))
+        o.macro(f"{etiqueta}AttackRuns", str(n))
+        o.macro(f"{etiqueta}ContainmentCI", f"{o.pct(lo)}--{o.pct(hi)}")
+        macros_seg[etiqueta] = cont
+    if len(macros_seg) == 2:
+        a, b = macros_seg["RuncControl"], macros_seg["Gvisor"]
+        o.texto("\n### Batería de ataques bajo gVisor\n")
+        o.tabla_md(["Ataque", "runc", "gVisor"], [(k, f"{a[k][0]} de {a[k][1]}", f"{b.get(k, (0, 0))[0]} de {b.get(k, (0, 0))[1]}") for k in a])
+        o.latex("gvisorsec", ["Attack", "runc", "gVisor"],
+                [(ATAQUES_EN.get(k, (k.replace("_", "\\_"),))[0], f"{a[k][0]}/{a[k][1]}", f"{b.get(k, (0, 0))[0]}/{b.get(k, (0, 0))[1]}") for k in a],
+                "Attack battery with runc (control, read-only root and bounded \\texttt{tmpfs} as deployed) and with gVisor, 10 runs per attack." +
+                o.origen_tex(meta_b, runsc, "seguridad_bateria"), alin="lrr")
+    if razones:
+        fig, ax = o.figura(6, 3.2)
+        y = range(len(razones))
+        ax.barh(list(y), [r for _, r in razones], color=NARANJA, height=0.6)
+        ax.axvline(1, color=TINTA2, linewidth=1)
+        ax.set_yticks(list(y), [e for e, _ in razones])
+        ax.invert_yaxis()
+        ax.set_xlabel(o.t("mediana con gVisor / mediana con runc", "median with gVisor / median with runc"))
+        ax.grid(axis="y", visible=False)
+        o.titulo(ax, "Precio de gVisor frente a runc (VM; 1 = igual)")
+        o.guardar(fig, "gvisor_cociente")
+    o.fuente(meta_b, runsc, "sandbox_frio")
+
+
 def seguridad_f3(o):
     """Batería antes (vm) y después (vm_f3) del arreglo de F-3."""
     meta_a, antes = cargar("vm", "seguridad_bateria")
@@ -437,7 +577,7 @@ def seguridad_f3(o):
     o.texto(f"\nTotal: **{tot_a} de {n_a}** antes y **{tot_d} de {n_d}** con el arreglo (IC 95 % de Wilson {lo:.0%} a {hi:.0%}).\n")
     o.latex("fix", ["Attack", "Before", "After fix"], tex + [("\\midrule All classes", f"{tot_a}/{n_a}", f"{tot_d}/{n_d}")],
             "Attack battery on the production VM before and after the disk fix (read-only root, 64\\,MB \\texttt{tmpfs} on "
-            "\\texttt{/tmp}); only the classes whose result changed are listed." + o.origen_tex(meta_d, "vm\\_f3", "seguridad_bateria"),
+            "\\texttt{/tmp}); only the classes whose result changed are listed." + o.origen_tex(meta_d, "vm_f3", "seguridad_bateria"),
             alin="lrr")
     o.fuente(meta_d, "vm_f3", "seguridad_bateria")
     meta_ta, t_antes = cargar("vm", "seguridad_terminal")
@@ -1255,6 +1395,17 @@ def carga_pool(o):
             if mon:
                 o.macro(f"{m}CpuMedianPct", o.pct(mon["cpu_med"] / 100))
                 o.macro(f"{m}CpuMaxPct", o.pct(mon["cpu_max"] / 100))
+    p95 = {}
+    for pool, vus in grupos:
+        ok = [f["ms"] for f in ex if int(f["pool"]) == pool and int(f["vus"]) == vus and f["metrica"] == "exec_ms" and f["resultado"] == "ok"]
+        if ok:
+            p95[(pool, vus)] = c.resumen(ok)["p95"] / 1000
+    if (1, 50) in p95 and (8, 50) in p95:
+        o.macro("PoolPNinetyFiveOneFiftyS", o.n(p95[(1, 50)], 1))
+        o.macro("PoolPNinetyFiveEightFiftyS", o.n(p95[(8, 50)], 1))
+    techo = [d[0] for (pool, _), d in datos.items() if pool >= 3]
+    if techo:
+        o.macro("PoolCeilingPerMin", o.n(sum(techo) / len(techo), 0))
     o.texto("## Carga: barrido del tamaño del pool (2.10.1)\n")
     o.texto("Misma carga que en `/api/execute` (cada cliente compila un programa pequeño cada 2,5 s; 180 s por repetición), con la "
             "instancia de pruebas de la VM arrancada con un pool de 1, 3, 5 y 8 contenedores (`BENCH_POOL`), 50 y 100 clientes y "
@@ -1367,7 +1518,7 @@ def ttft_contexto(o):
     o.fuente(meta, "portatil", "tutor_ttft_contexto")
 
 
-SECCIONES = (sandbox, sobrecoste, descomposicion, terminacion, desconexion, seguridad, seguridad_f3, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback, apuntes_caida, ttft_contexto,
+SECCIONES = (sandbox, sobrecoste, descomposicion, terminacion, desconexion, seguridad, seguridad_f3, gvisor, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback, apuntes_caida, ttft_contexto,
              fuga, fuga_acuerdo, rag_acuerdo, escaneos, carga, carga_pool, objetivos)
 
 

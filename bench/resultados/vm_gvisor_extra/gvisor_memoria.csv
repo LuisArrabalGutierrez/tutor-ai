@@ -1,0 +1,22 @@
+# fecha_utc: 2026-12-05T18:14:55Z
+# entorno: vm_gvisor_extra
+# commit: f388da12a587b578df02134ace226be622f21124
+# cpu: AMD EPYC 7B12
+# vcpu: 2
+# ram_gib: 3.8
+# kernel: 6.8.0-1070-gcp
+# docker: 29.1.3
+# runtime: runc
+# python: 3.10.12
+# espera_s: 8
+rep,runtime,n_contenedores,delta_kib,kib_por_contenedor
+0,runc,10,35480,3548
+0,runsc,10,129200,12920
+1,runc,10,42312,4231
+1,runsc,10,136144,13614
+2,runc,10,59696,5970
+2,runsc,10,144252,14425
+3,runc,10,56140,5614
+3,runsc,10,130444,13044
+4,runc,10,-35956,-3596
+4,runsc,10,148480,14848

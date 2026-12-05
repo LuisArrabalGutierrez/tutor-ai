@@ -67,6 +67,14 @@ def test_disk_opts_monta_la_raiz_de_solo_lectura_y_limita_tmp(monkeypatch):
     assert opts[opts.index("--shm-size") + 1] == "8m"
 
 
+def test_runtime_opts_solo_actua_si_se_pide_un_runtime(monkeypatch):
+    from services.warm_pool import runtime_opts
+    monkeypatch.delenv("SANDBOX_RUNTIME", raising=False)
+    assert runtime_opts() == []
+    monkeypatch.setenv("SANDBOX_RUNTIME", " runsc ")
+    assert runtime_opts() == ["--runtime", "runsc"]
+
+
 def test_el_contenedor_del_pool_no_deja_escribir_fuera_de_tmp_ni_pasar_del_limite():
     async def prueba(pool):
         name = await pool.get_container()

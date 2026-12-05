@@ -11,7 +11,7 @@ import subprocess
 import sys
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from starlette.websockets import WebSocketState
-from services.warm_pool import security_opts
+from services.warm_pool import runtime_opts, security_opts
 
 router = APIRouter()
 
@@ -31,6 +31,7 @@ def docker_run_args(container_name: str) -> list[str]:
         "--name", container_name,
         "--network", "none",
         "--cap-drop", "ALL",
+        *runtime_opts(),
         *security_opts(),
         "--read-only",
         "--tmpfs", f"/tmp:{montaje},mode=1777",
