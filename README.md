@@ -160,7 +160,7 @@ Banco de pruebas en [`bench/`](bench/) (cómo repetir cada medida en [`bench/REA
 | Ruteo de herramientas | 40 de 50 escenarios (también escritos con ayuda de IA) |
 | Tiempo hasta el primer token | mediana de 400 ms sin herramienta; con búsqueda en apuntes, mediana de 4,2 s y p95 de 13 s |
 
-Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3, F-4 (aviso al alumno), F-6 (cancelar la ejecución al cerrar la página), F-7 y F-8 (socket de Docker a `660`) están corregidos y desplegados; F-5 (limitador sin identidad falseable) está corregido y medido, pendiente de despliegue.
+Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3, F-4 (aviso al alumno), F-6 (cancelar la ejecución al cerrar la página), F-7 y F-8 (socket de Docker a `660`) están corregidos y desplegados; F-5 (limitador sin identidad falseable) está corregido, medido y desplegado.
 
 ---
 

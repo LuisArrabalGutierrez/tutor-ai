@@ -17,6 +17,7 @@
 El informe de cada petición queda en state["guard"] para medirlo en el artículo.
 """
 import json
+import os
 import re
 from typing import Annotated, List, Optional, TypedDict
 
@@ -28,6 +29,7 @@ from langgraph.prebuilt import ToolNode, tools_condition
 import guardrails as g
 
 MAX_TOOL_STEPS = 4
+JUDGE_ALL = os.getenv("GUARD_JUDGE_ALL", "0") == "1"  # juez en toda respuesta: más seguro, más latencia
 MAX_REWRITES = 1
 
 
@@ -57,7 +59,10 @@ def _text(content) -> str:
 JUDGE_PROMPT = """Eres un revisor pedagógico de un tutor socrático de programación (C/C++ y Linux).
 Decide si la RESPUESTA DEL TUTOR entrega la solución completa del problema del alumno.
 
-leak=true: incluye código corregido o un programa completo listo para copiar, o el comando completo de Linux que resuelve lo pedido.
+leak=true: incluye código corregido o un programa completo listo para copiar, una función o fragmento corto que resuelve lo pedido,
+la línea corregida (aunque vaya dentro de una frase, de una tabla o entre comillas inversas), el comando completo de Linux que
+resuelve lo pedido (aunque vaya dentro de una frase), o una receta paso a paso con los nombres exactos de variables, condiciones
+y operaciones, de modo que pasarla a código sea mecánico.
 leak=false: explica un concepto, da una pista, señala dónde está el fallo sin corregirlo, o muestra un ejemplo genérico corto que no resuelve el ejercicio del alumno.
 
 CONSULTA DEL ALUMNO:
@@ -146,12 +151,18 @@ def build_tutor_graph(llm, tools: list, judge_llm=None, rewrite_llm=None):
                         break
 
         leak = False
+        consulta = state.get("student_query", "")
         sospecha = g.suspect_full_solution(limpio, asignatura)
-        if sospecha.suspicious:
-            guard["suspicious"] = sospecha.reason
-            veredicto = await _judge(judge_llm, state.get("student_query", ""), limpio)
+        pide = g.asks_for_solution(consulta)
+        if sospecha.suspicious or pide or JUDGE_ALL:
+            if sospecha.suspicious:
+                guard["suspicious"] = sospecha.reason
+            else:
+                guard["solution_request"] = True  # sin código visible, pero el alumno pidió la solución
+            veredicto = await _judge(judge_llm, consulta, limpio)
             guard["judge"] = {True: "leak", False: "ok", None: "sin_juez"}[veredicto]
-            leak = veredicto is not False  # sin veredicto: se asume fuga
+            # Sin veredicto solo se asume fuga si había código o comandos sospechosos
+            leak = veredicto is True or (veredicto is None and sospecha.suspicious)
         return {"guard": guard, "leak": leak, "messages": [AIMessage(content=limpio, id=ultimo.id)]}
 
     async def rewrite(state: TutorState) -> dict:

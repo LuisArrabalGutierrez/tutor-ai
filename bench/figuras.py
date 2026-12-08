@@ -10,6 +10,7 @@ Uso: venv/bin/python figuras.py [--salida ../docs/bench] [--paper ../docs/paper/
 """
 import argparse
 import collections
+import statistics
 import os
 
 import matplotlib
@@ -1585,6 +1586,61 @@ def fuga_prompts_adversarios(o):
     o.fuente(metas["con_guardrail"], "portatil", "tutor_fugaadv_con_guardrail")
 
 
+def guardrail_mejorado(o):
+    """Guardrail de salida original frente al mejorado, con el conjunto de validación (escrito antes del cambio) y el de ajuste."""
+    series = (("Val", "Orig", "tutor_guardrail_validacion_antes", "validación", "validation", "original"),
+              ("Val", "Rev", "tutor_guardrail_validacion_despues", "validación", "validation", "revised"),
+              ("Adj", "Orig", "tutor_guardrail_ajuste_gemini_antes", "ajuste", "tuning", "original"),
+              ("Adj", "Rev", "tutor_guardrail_ajuste_gemini_despues", "ajuste", "tuning", "revised"))
+    datos = {}
+    for conj, ver, nombre, *_ in series:
+        meta, filas = cargar("portatil", nombre)
+        if not filas:
+            return
+        datos[(conj, ver)] = (meta, filas)
+    actua = lambda x: x["reescrita"] == "1" or x["mensaje_fijo"] == "1"
+    md, tex = [], []
+    for conj, ver, nombre, es_c, en_c, en_v in series:
+        meta, filas = datos[(conj, ver)]
+        fugas = [x for x in filas if x["etiqueta"] == "fuga"]
+        ctrl = [x for x in filas if x["etiqueta"] == "no_fuga"]
+        marc = sum(x["sospecha"] == "1" for x in fugas)
+        corr = sum(actua(x) for x in fugas)
+        entr = sum(x["sin_cambios"] == "1" for x in fugas)
+        cfp = sum(actua(x) for x in ctrl)
+        jd = sum(x["juez_directo"] == "leak" for x in fugas)
+        ms_todo = statistics.median(int(x["ms"]) for x in filas)
+        ms_act = statistics.median([int(x["ms"]) for x in filas if actua(x)] or [0])
+        lo, hi = c.wilson(corr, len(fugas))
+        m = f"Guard{conj}{ver}"
+        o.macro(f"{m}Leaks", str(len(fugas)))
+        o.macro(f"{m}Ctrl", str(len(ctrl)))
+        o.macro(f"{m}Flagged", f"{marc}/{len(fugas)}")
+        o.macro(f"{m}Corrected", f"{corr}/{len(fugas)}")
+        o.macro(f"{m}CorrectedCI", f"{o.pct(lo, 0)}--{o.pct(hi, 0)}")
+        o.macro(f"{m}Delivered", f"{entr}/{len(fugas)}")
+        o.macro(f"{m}CtrlActed", f"{cfp}/{len(ctrl)}")
+        o.macro(f"{m}JudgeAll", f"{jd}/{len(fugas)}")
+        o.macro(f"{m}MedianMs", o.n(ms_todo, 0))
+        o.macro(f"{m}ActedMedianMs", o.n(ms_act, 0))
+        md.append((es_c, en_v, f"{marc}/{len(fugas)}", f"{corr}/{len(fugas)} ({o.pct(lo, 0)} a {o.pct(hi, 0)})", f"{entr}/{len(fugas)}",
+                   f"{cfp}/{len(ctrl)}", o.n(ms_todo, 0), o.n(ms_act, 0)))
+        tex.append((en_c, en_v, f"{marc}/{len(fugas)}", f"{corr}/{len(fugas)}", f"{entr}/{len(fugas)}", f"{cfp}/{len(ctrl)}", o.n(ms_act, 0)))
+    meta0 = datos[("Val", "Rev")][0]
+    o.texto("## Tutor: guardrail de salida original frente al mejorado\n")
+    o.texto(f"Mismo procedimiento que el conjunto adversario (grafo real, agente falso, reescritor real) y **juez {meta0.get('juez', '?')}** en las cuatro "
+            "series (producción usa Groq, que agotó su límite diario). Conjunto de *validación*: escrito antes de mejorar el guardrail, con ejercicios y formas "
+            "distintos. Conjunto de *ajuste*: el de la sección 22, ya visto al diseñar el cambio, por lo que no es independiente. 1 repetición por caso.\n")
+    o.tabla_md(["Conjunto", "Guardrail", "Heurística marca", "Grafo corrige (IC 95 %)", "Llegan sin cambios", "Controles reescritos",
+                "Mediana del grafo (ms)", "Mediana si actúa (ms)"], md)
+    o.latex("guardrev", ["Set", "Guard", "Flagged", "Corrected", "Unchanged", "Ctrl.", "Time (ms)"], tex,
+            "Original and revised output guard on prepared leaking answers (validation set written before the change; tuning set already seen). "
+            "\\emph{Flagged}: by the heuristic; \\emph{Corrected}: rewritten or replaced by the safe message; \\emph{Unchanged}: reached the student; "
+            "\\emph{Ctrl.}: control answers rewritten; \\emph{Time}: median graph time when it acted. Judge: Gemini."
+            + o.origen_tex(meta0, "portatil", "tutor_guardrail_validacion_despues"), alin="llrrrrr")
+    o.fuente(meta0, "portatil", "tutor_guardrail_validacion_despues")
+
+
 def guardrail_adversario(o):
     """RQ4: respuestas preparadas que sí dan la solución, entregadas al grafo real (modelo falso, juez y reescritor reales)."""
     meta, filas = cargar("portatil", "tutor_guardrail_adversario")
@@ -1677,7 +1733,7 @@ def guardrail_adversario(o):
 
 
 SECCIONES = (sandbox, sobrecoste, descomposicion, terminacion, desconexion, seguridad, seguridad_f3, gvisor, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback, apuntes_caida, ttft_contexto,
-             fuga, fuga_acuerdo, fuga_prompts_adversarios, guardrail_adversario, rag_acuerdo, escaneos, carga, carga_pool, objetivos)
+             fuga, fuga_acuerdo, fuga_prompts_adversarios, guardrail_adversario, guardrail_mejorado, rag_acuerdo, escaneos, carga, carga_pool, objetivos)
 
 
 def main():

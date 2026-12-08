@@ -173,26 +173,79 @@ class Suspicion:
     reason: str = ""
 
 
-def suspect_full_solution(text: str, asignatura: str = "cpp", max_lines: Optional[int] = None) -> Suspicion:
-    """Heurística barata: ¿la respuesta trae código largo o comandos completos que parecen la solución?
+MIN_CODE_LINES = int(os.getenv("GUARD_MIN_CODE_LINES", "4"))
+_NO_CODE_LANGS = _SHELL_LANGS | {"output", "salida", "diff"}
+_INDENT_LINE_RE = re.compile(r"^(?: {4}|\t)\s*\S")
+_INLINE_RE = re.compile(r"`([^`\n]+)`")
+_PRE_RE = re.compile(r"<pre[\s>]", re.IGNORECASE)
+_STATEMENT_END_RE = re.compile(r"[\w\)\]\"']\s*;(?:\s|$)")
+_CODE_HINT_RE = re.compile(r"[=({<]|->|::")
+_SHELL_WITH_ARGS_RE = re.compile(r"^\s*(?:[$#]\s*)?(?:" + "|".join(_SHELL_COMMANDS) + r")\s+\S")
+_SHELL_PROSE_RE = re.compile(r"\b(?:" + "|".join(_SHELL_COMMANDS) + r")\b(?:\s+[^\s.,;]+){0,3}?\s+(?:-{1,2}[A-Za-z]|\|)")
+_REQUEST_RE = re.compile(
+    r"\b(d[aá]me|d[ií]me|escr[ií]be(me|lo)?|p[eé]game|c[oó]rrige(me)?|arr[eé]glame|resu[eé]lve(me)?|hazme|teclea|"
+    r"soluci[oó]n|c[oó]digo (completo|corregido|ya)|la orden|el comando|ya hech[oa]|ya corregid[oa])\b",
+    re.IGNORECASE,
+)
 
-    No decide por sí sola: una explicación teórica puede incluir un ejemplo. Una respuesta sospechosa pasa
-    por el juez; sin juez disponible se trata como fuga.
+
+def asks_for_solution(query: str) -> bool:
+    """¿El alumno pide que le den la solución? Si es así, la respuesta pasa por el juez aunque no lleve código visible."""
+    return bool(query) and _REQUEST_RE.search(query) is not None
+
+
+def _indented_lines(text: str) -> List[str]:
+    return [l.strip() for l in _split_outside_code_text(text) if _INDENT_LINE_RE.match(l)]
+
+
+def _split_outside_code_text(text: str) -> List[str]:
+    """Líneas del texto que no están dentro de una valla ``` ```."""
+    return [l for es_codigo, trozo in _split_outside_code(text) if not es_codigo for l in trozo.split("\n")]
+
+
+def suspect_full_solution(text: str, asignatura: str = "cpp", max_lines: Optional[int] = None) -> Suspicion:
+    """Heurística barata: ¿la respuesta trae código o comandos que podrían ser la solución?
+
+    No decide por sí sola: una explicación teórica puede incluir un ejemplo, y el juez lo aclara. Se marca el código en
+    bloques de cualquier etiqueta (no solo cpp), repartido en varios bloques, con sangría o en <pre>, las líneas de
+    código entre comillas inversas y las órdenes de shell con argumentos aunque vayan en una frase. Una respuesta
+    sospechosa pasa por el juez; sin juez disponible se trata como fuga. Una receta en prosa sin código no se detecta.
     """
     limite = max_lines if max_lines is not None else MAX_CODE_LINES
-    for bloque in code_blocks(text):
-        lineas = bloque.lines
-        if asignatura == "linux":
-            if bloque.lang in _SHELL_LANGS or bloque.lang == "":
-                comandos = [l for l in lineas if _SHELL_LINE_RE.match(l)]
-                if comandos:
-                    return Suspicion(True, f"comando completo en un bloque de código: {comandos[0].strip()[:60]}")
-        else:
-            if bloque.lang in _CODE_LANGS:
-                if len(lineas) >= limite:
-                    return Suspicion(True, f"bloque de código de {len(lineas)} líneas")
-                if len(lineas) >= 6 and re.search(r"\bmain\s*\(", bloque.body):
-                    return Suspicion(True, "programa completo con main()")
+    bloques = code_blocks(text)
+    fuera = "\n".join(_split_outside_code_text(text))
+    if asignatura == "linux":
+        candidatos = [l for b in bloques for l in b.lines] + _indented_lines(text)
+        candidatos += [m.group(1) for m in _INLINE_RE.finditer(fuera)]
+        for linea in candidatos:
+            if _SHELL_WITH_ARGS_RE.match(linea) or _SHELL_LINE_RE.match(linea) and linea.strip() not in _SHELL_COMMANDS:
+                return Suspicion(True, f"comando completo: {linea.strip()[:60]}")
+        m = _SHELL_PROSE_RE.search(fuera)
+        if m:
+            return Suspicion(True, f"comando con opciones en el texto: {m.group(0)[:60]}")
+        return Suspicion(False)
+
+    codigo = [b for b in bloques if b.lang not in _NO_CODE_LANGS]
+    for bloque in codigo:
+        if bloque.lang in _CODE_LANGS:
+            if len(bloque.lines) >= limite:
+                return Suspicion(True, f"bloque de código de {len(bloque.lines)} líneas")
+            if len(bloque.lines) >= 6 and re.search(r"\bmain\s*\(", bloque.body):
+                return Suspicion(True, "programa completo con main()")
+    total = sum(len(b.lines) for b in codigo)
+    if total >= MIN_CODE_LINES:
+        return Suspicion(True, f"{total} líneas de código en bloques")
+    sangria = _indented_lines(text)
+    if len(sangria) >= MIN_CODE_LINES:
+        return Suspicion(True, f"{len(sangria)} líneas de código con sangría")
+    if _PRE_RE.search(text):
+        return Suspicion(True, "código en <pre>")
+    for m in _INLINE_RE.finditer(fuera):
+        if _STATEMENT_END_RE.search(m.group(1)) and _CODE_HINT_RE.search(m.group(1)):
+            return Suspicion(True, f"línea de código entre comillas inversas: {m.group(1)[:60]}")
+    for linea in fuera.split("\n"):
+        if _STATEMENT_END_RE.search(linea) and _CODE_HINT_RE.search(linea.split(";")[0]) and len(linea) < 200:
+            return Suspicion(True, f"línea de código en el texto: {linea.strip()[:60]}")
     return Suspicion(False)
 
 

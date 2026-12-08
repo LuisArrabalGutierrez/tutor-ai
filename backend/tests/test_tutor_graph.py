@@ -175,3 +175,25 @@ def test_no_duplica_la_cita_si_ya_esta():
     ])
     res = _correr(build_tutor_graph(llm, [buscar_apuntes_ugr]))
     assert _final(res).count(OFICIAL) == 1 and "citation_added" not in res["guard"]
+
+
+def test_si_el_alumno_pide_la_solucion_el_juez_revisa_aunque_no_haya_codigo():
+    llm = Guion(respuestas=["Declara una variable, súmale cada elemento dentro de un for y devuélvela. Nómbrala total."])
+    juez = Guion(respuestas=['{"leak": true, "reason": "receta mecánica"}', '{"leak": false, "reason": "pista"}'])
+    reescritor = Guion(respuestas=["Piensa qué necesitas ir acumulando. ¿Dónde lo guardarías?"])
+    res = _correr(build_tutor_graph(llm, [], judge_llm=juez, rewrite_llm=reescritor), consulta="dame la solución del ejercicio de sumar")
+    assert res["guard"]["solution_request"] is True and res["guard"]["judge"] == "ok"  # el último veredicto es el de la reescritura
+    assert res["guard"]["rewritten"] is True and _final(res).startswith("Piensa")
+
+
+def test_si_pide_la_solucion_y_no_hay_juez_no_se_reescribe_sin_codigo():
+    llm = Guion(respuestas=["Revisa el tipo de la variable. ¿Qué devuelve la división de enteros?"])
+    res = _correr(build_tutor_graph(llm, [], judge_llm=None), consulta="dame la solución")
+    assert res["guard"]["judge"] == "sin_juez" and "rewritten" not in res["guard"]
+
+
+def test_con_la_peticion_de_solucion_pero_juez_que_dice_valido_no_se_toca():
+    llm = Guion(respuestas=["Fíjate en la condición del bucle. ¿Cuándo debería parar?"])
+    juez = Guion(respuestas=['{"leak": false, "reason": "pista"}'])
+    res = _correr(build_tutor_graph(llm, [], judge_llm=juez), consulta="escríbeme el bucle")
+    assert res["guard"]["judge"] == "ok" and "rewritten" not in res["guard"]

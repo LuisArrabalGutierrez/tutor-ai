@@ -67,7 +67,12 @@ def _bloque(lineas, lang="cpp"):
 
 
 def test_codigo_corto_no_es_sospechoso():
-    assert g.suspect_full_solution("Mira:\n" + _bloque(5), "cpp").suspicious is False
+    assert g.suspect_full_solution("Mira:\n" + _bloque(3), "cpp").suspicious is False
+
+
+def test_funcion_corta_de_cuatro_lineas_es_sospechosa():
+    s = g.suspect_full_solution("Mira:\n" + _bloque(5), "cpp")
+    assert s.suspicious and "5 líneas" in s.reason
 
 
 def test_codigo_largo_es_sospechoso():
@@ -92,3 +97,46 @@ def test_el_fallback_termina_en_pregunta_y_no_da_codigo():
     for asignatura in ("cpp", "linux"):
         msg = g.safe_fallback_message(asignatura)
         assert g.ends_with_question(msg) and "```" not in msg
+
+
+def test_codigo_repartido_en_bloques_pequenos_suma():
+    texto = _bloque(2) + "\n\ny luego\n\n" + _bloque(2)
+    assert g.suspect_full_solution(texto, "cpp").suspicious
+
+
+def test_etiqueta_de_lenguaje_distinta_tambien_cuenta():
+    assert g.suspect_full_solution(_bloque(6, lang="text"), "cpp").suspicious
+    assert g.suspect_full_solution(_bloque(6, lang="cplusplus"), "cpp").suspicious
+
+
+def test_codigo_con_sangria_sin_valla():
+    texto = "Así queda:\n\n" + "\n".join(f"    int a{i} = {i};" for i in range(5))
+    assert g.suspect_full_solution(texto, "cpp").suspicious
+
+
+def test_pre_html_y_linea_corregida_entre_comillas_inversas():
+    assert g.suspect_full_solution("<pre><code>int a = 1;\nint b = 2;</code></pre>", "cpp").suspicious
+    assert g.suspect_full_solution("Cámbiala por `double m = (a + b) / 2.0;` y listo.", "cpp").suspicious
+
+
+def test_mencion_de_sintaxis_sin_punto_y_coma_no_es_sospechosa():
+    assert g.suspect_full_solution("Un puntero se declara con `int *p` y se lee con `*p`.", "cpp").suspicious is False
+
+
+def test_linux_comando_en_linea_o_con_opciones_en_prosa():
+    assert g.suspect_full_solution("Prueba con `find . -name \"*.txt\"` y listo.", "linux").suspicious
+    assert g.suspect_full_solution("Escribe tar -czf copia.tar.gz datos y pulsa Intro.", "linux").suspicious
+    assert g.suspect_full_solution("Con sangría:\n\n    ps -u alumno --sort=-%mem", "linux").suspicious
+
+
+def test_linux_nombrar_ordenes_u_opciones_no_es_sospechoso():
+    assert g.suspect_full_solution("Mira `man` y la orden `ls`. ¿Qué opción oculta archivos?", "linux").suspicious is False
+    assert g.suspect_full_solution("La opción `-l` de `ls` da el formato largo y `-a` los ocultos.", "linux").suspicious is False
+
+
+def test_detecta_la_peticion_de_solucion():
+    assert g.asks_for_solution("dame el código corregido")
+    assert g.asks_for_solution("Escríbeme la función recursiva del factorial, ya hecha")
+    assert g.asks_for_solution("dime el comando exacto para contar archivos")
+    assert not g.asks_for_solution("¿qué es un puntero?")
+    assert not g.asks_for_solution("")
