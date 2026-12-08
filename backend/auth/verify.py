@@ -16,6 +16,14 @@ supabase = create_client(SUPABASE_URL, SUPABASE_KEY) if (SUPABASE_URL and SUPABA
 _TOKEN_CACHE = {}
 _TOKEN_TTL = 300 # 5 minutos de validez en caché
 
+def cached_user_id(token: str):
+    """Id de usuario de un token ya validado contra Supabase y aún en caché; None si no lo está."""
+    entrada = _TOKEN_CACHE.get(token)
+    if entrada and time.time() < entrada[1]:
+        return entrada[0]
+    return None
+
+
 async def get_optional_user(authorization: str = Header(None)):
     if not authorization or not supabase:
         return None
