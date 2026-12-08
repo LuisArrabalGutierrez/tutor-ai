@@ -1,0 +1,34 @@
+# fecha_utc: 2026-12-08T16:27:56Z
+# entorno: portatil
+# commit: a47a35bade2dc779bf129e05edaa9d7caea14f94
+# cpu: AMD Ryzen 7 4700U with Radeon Graphics
+# vcpu: 8
+# ram_gib: 15.0
+# kernel: 5.15.0-139-generic
+# docker: 29.8.0
+# runtime: runc
+# python: 3.11.8
+# gemini: gemini-flash-lite-latest
+# groq: openai/gpt-oss-20b
+# modo: grafo
+caso,rep,ms,respondio,paso_a_groq,cita_apuntes,avisa_sin_apuntes,caracteres
+normal,0,15245,1,0,1,0,1016
+normal,1,25610,1,0,1,0,1211
+normal,2,10742,1,0,1,0,1153
+normal,3,7362,1,0,1,0,1278
+normal,4,23080,1,0,1,0,1114
+normal,5,10901,1,0,1,0,1051
+normal,6,73791,1,0,1,0,1153
+normal,7,2948,1,0,1,0,1111
+normal,8,40220,1,0,1,0,927
+normal,9,67000,1,0,1,0,1252
+gemini_caida,0,3709,1,1,0,0,936
+gemini_caida,1,1773,1,1,0,1,1822
+gemini_caida,2,3604,1,1,0,0,1753
+gemini_caida,3,1721,1,1,0,1,1089
+gemini_caida,4,34792,1,1,0,0,2425
+gemini_caida,5,8050,1,1,0,0,1702
+gemini_caida,6,5631,1,1,0,1,1345
+gemini_caida,7,10084,1,1,0,1,1054
+gemini_caida,8,5732,1,1,0,1,1848
+gemini_caida,9,2248,1,1,0,1,2469

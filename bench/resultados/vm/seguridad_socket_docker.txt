@@ -1,0 +1,18 @@
+fecha_utc=2026-12-08T15:30:02Z
+modo=660 propietario=root:docker
+unit_SocketMode=0660
+nobody=DENEGADO
+ubuntu=DENEGADO
+luisarrabal5(grupo docker)=ACCEDE
+luisarrabalgutierrez(grupo docker)=ACCEDE
+uvicorn_pid=2653756 grupos=121 1003 
+
+# tras el reinicio de la VM (arranque 2026-12-08 16:45:05 UTC)
+fecha_utc=2026-12-08T16:45:48Z
+modo=660 propietario=root:docker
+unit_SocketMode=0660
+nobody=DENEGADO
+ubuntu=DENEGADO
+luisarrabal5(grupo docker)=ACCEDE
+luisarrabalgutierrez(grupo docker)=ACCEDE
+uvicorn_pid=779 grupos=121 1001 1003 

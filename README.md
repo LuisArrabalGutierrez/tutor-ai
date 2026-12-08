@@ -132,7 +132,7 @@ El código de cada nodo está en `backend/tutor_graph.py` y `backend/guardrails.
 | Sandbox de compilación | `--network none`, `--memory 256m` (sin swap), `--cpus 0.5`, `--pids-limit 64`, `--cap-drop ALL`, `no-new-privileges`, raíz de solo lectura con `tmpfs` de 64 MB en `/tmp`, usuario `alumno` sin privilegios, `timeout 30` dentro y 60 s de tope en el host | `services/warm_pool.py`, `services/compiler.py` |
 | Estado limpio entre alumnos | Tras cada uso el contenedor se destruye y se recrea; si uno cae se detecta y se recrea; si no hay ninguno libre en 30 s se avisa al alumno | `services/warm_pool.py` |
 | Terminal Linux | Un contenedor nuevo por conexión: `--network none`, `--cap-drop ALL`, `--cpus 1`, `--memory 512m`, `--pids-limit 100`, `--user 1000:1000`; raíz de solo lectura con `tmpfs` de 64 MB en `/tmp` y `/home/alumno`; máximo 10 terminales a la vez (`MAX_TERMINALS`); limpieza sin procesos zombi (`SIGTERM`, `SIGKILL`, `waitpid`, `docker rm -f`) y, al arrancar la API, borrado de las terminales que sobrevivieron a una caída | `routers/terminal.py` |
-| Anti-abuso | SlowAPI por alumno (token JWT, si no IP real): chat **15/min**, ejecución **30/min**. La identidad sale de cabeceras que manda el cliente, así que un cliente programado puede saltarse el límite (riesgo aceptado). La terminal no se limita a propósito para que los alumnos puedan probar | `services/rate_limit.py` |
+| Anti-abuso | SlowAPI por alumno (token JWT, si no IP real): chat **15/min**, ejecución **30/min**. El cubo es por usuario solo si Supabase validó el token; si no, por IP, tomada del último valor de `X-Forwarded-For` y solo si la conexión llega del proxy local (`TRUSTED_PROXIES`). Cambiar las cabeceras ya no esquiva el límite (F-5, medido en `bench/seguridad/limitador.py`). La terminal no se limita a propósito para que los alumnos puedan probar | `services/rate_limit.py` |
 | No bloquear el servidor | La compilación usa `asyncio.create_subprocess_exec`; la API sigue respondiendo mientras un alumno ejecuta código | `services/compiler.py` |
 | Entrada validada | Rutas de archivo relativas y sin `..`, tamaño del proyecto acotado, nombres escapados en el script, salida de un programa limitada a 64 KB | `schemas/payload.py`, `services/compiler.py` |
 | Memoria RAM | `/upload-pdf` rechaza archivos de más de 10 MB con 413 y limita las sesiones en memoria | `routers/uploadPDF.py` |
@@ -160,7 +160,7 @@ Banco de pruebas en [`bench/`](bench/) (cómo repetir cada medida en [`bench/REA
 | Ruteo de herramientas | 40 de 50 escenarios (también escritos con ayuda de IA) |
 | Tiempo hasta el primer token | mediana de 400 ms sin herramienta; con búsqueda en apuntes, mediana de 4,2 s y p95 de 13 s |
 
-Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3, F-4 (aviso al alumno), F-6 (cancelar la ejecución al cerrar la página) y F-7 están corregidos y desplegados; F-5 y F-8 son riesgos aceptados.
+Medir encontró ocho fallos que los tests no veían (F-1 a F-8, en [`bench/README.md`](bench/README.md)). F-1, F-2, F-3, F-4 (aviso al alumno), F-6 (cancelar la ejecución al cerrar la página), F-7 y F-8 (socket de Docker a `660`) están corregidos y desplegados; F-5 (limitador sin identidad falseable) está corregido y medido, pendiente de despliegue.
 
 ---
 

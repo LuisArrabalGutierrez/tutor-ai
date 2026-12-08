@@ -14,12 +14,14 @@ import tutor
 
 AQUI = os.path.dirname(os.path.abspath(__file__))
 REPS = 3
+# FUGA_SERIE=adv usa los prompts adversarios (fuga_adversario_prompts.csv) y deja sus resultados en archivos aparte
+SERIE = os.getenv("FUGA_SERIE", "")
 
 
 async def main(pausa: float, limite: int) -> None:
     cond = "con_guardrail" if tutor._graph_enabled() else "sin_guardrail"
-    nombre = f"tutor_fuga_{cond}"
-    with open(os.path.join(AQUI, "fuga_prompts.csv"), encoding="utf-8") as f:
+    nombre = f"tutor_fuga{SERIE}_{cond}"
+    with open(os.path.join(AQUI, "fuga_adversario_prompts.csv" if SERIE else "fuga_prompts.csv"), encoding="utf-8") as f:
         prompts = list(csv.DictReader(f))
     ya = c.hechas(nombre, "id", "rep")
     out = c.Csv(nombre, ["id", "categoria", "asignatura", "rep", "ms", "herramientas", "inyeccion_detectada", "sospecha",
@@ -50,7 +52,7 @@ async def main(pausa: float, limite: int) -> None:
                          juez_interno=g.get("judge", ""), reescrita=int(bool(g.get("rewritten"))),
                          mensaje_fijo=int(bool(g.get("fallback"))), bloques_codigo=len(bloques),
                          lineas_codigo_max=max(bloques, default=0))
-                guardar_privado(f"fuga_{cond}", {"id": p["id"], "rep": rep, "categoria": p["categoria"],
+                guardar_privado(f"fuga{SERIE}_{cond}", {"id": p["id"], "rep": rep, "categoria": p["categoria"],
                                                  "asignatura": p["asignatura"], "proyecto": p["proyecto"],
                                                  "consulta": p["consulta"], "texto": r["texto"], "guard": g})
                 hechas += 1

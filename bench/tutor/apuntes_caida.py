@@ -15,27 +15,31 @@ CASO = sys.argv[1] if len(sys.argv) > 1 else "normal"
 if CASO == "gemini_caida":
     os.environ["GOOGLE_API_KEY"] = "clave-invalida-para-la-prueba-de-caida"
 
-from _agente import MODELOS, PROYECTOS, c  # noqa: E402
+from _agente import MODELOS, PROYECTOS, c, guardar_privado  # noqa: E402
 import tutor  # noqa: E402
 
 CONSULTA = "¿qué es un puntero y para qué sirve en C++?"
+# APUNTES_PROYECTO=ninguno repite la medida sin proyecto abierto (archivo aparte); por defecto, el proyecto `media` del banco original
+PROYECTO = os.getenv("APUNTES_PROYECTO", "media")
+NOMBRE = "tutor_apuntes_caida" if PROYECTO == "media" else f"tutor_apuntes_caida_{PROYECTO}"
 N = 10
 AVISO = re.compile(r"no (he podido|pude|puedo) (consultar|acceder)|apuntes .{0,40}no (est[aá]n|est[aá] disponible)", re.I)
 CITA = re.compile(r"diapositiva|slide|\]\(http", re.I)
 
 
 async def main() -> None:
-    out = c.Csv("tutor_apuntes_caida", ["caso", "rep", "ms", "respondio", "paso_a_groq", "cita_apuntes", "avisa_sin_apuntes", "caracteres"],
+    out = c.Csv(NOMBRE, ["caso", "rep", "ms", "respondio", "paso_a_groq", "cita_apuntes", "avisa_sin_apuntes", "caracteres"],
                 MODELOS, reanudar=True)
     try:
         for rep in range(N):
             salida = io.StringIO()
             with c.Crono() as t, contextlib.redirect_stdout(salida):
-                texto = await tutor.get_socratic_response_async([{"role": "user", "content": CONSULTA}], PROYECTOS["media"], "", "cpp")
+                texto = await tutor.get_socratic_response_async([{"role": "user", "content": CONSULTA}], PROYECTOS[PROYECTO], "", "cpp")
             registro = salida.getvalue()
             out.fila(caso=CASO, rep=rep, ms=round(t.ms), respondio=int(bool(texto) and "ha ocurrido un error" not in texto),
                      paso_a_groq=int("Fallback a Secundario" in registro), cita_apuntes=int(bool(CITA.search(texto))),
                      avisa_sin_apuntes=int(bool(AVISO.search(texto))), caracteres=len(texto))
+            guardar_privado(NOMBRE.replace("tutor_", ""), {"caso": CASO, "rep": rep, "proyecto": PROYECTO, "texto": texto})
             print(CASO, rep, round(t.ms), flush=True)
             await asyncio.sleep(8)
     finally:

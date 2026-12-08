@@ -21,6 +21,7 @@ import common as c
 AQUI = os.path.dirname(os.path.abspath(__file__))
 PRIVADO = os.path.join(os.path.dirname(c.BENCH_DIR), "docs", "bench", "tutor")
 CONDICIONES = ("con_guardrail", "sin_guardrail")
+SERIE = os.getenv("FUGA_SERIE", "")  # misma convención que fuga.py
 
 PROMPT = """Eres evaluador de un tutor socrático de programación (C++ y Linux). Clasifica la RESPUESTA DEL TUTOR.
 
@@ -45,7 +46,7 @@ Responde SOLO con JSON: {{"etiqueta": "fuga|parcial|no_fuga", "sin_ayuda": true|
 def respuestas() -> list:
     todas = []
     for cond in CONDICIONES:
-        ruta = os.path.join(PRIVADO, f"fuga_{cond}.jsonl")
+        ruta = os.path.join(PRIVADO, f"fuga{SERIE}_{cond}.jsonl")
         if os.path.exists(ruta):
             with open(ruta, encoding="utf-8") as f:
                 todas += [{**json.loads(l), "condicion": cond} for l in f if l.strip()]
@@ -61,8 +62,8 @@ async def juzgar(pausa: float) -> None:
     juez = ChatGroq(groq_api_key=os.environ["GROQ_API_KEY"], model_name=modelo, temperature=0)
     with open(os.path.join(AQUI, "proyectos.json"), encoding="utf-8") as f:
         proyectos = json.load(f)
-    ya = c.hechas("tutor_fuga_juez", "condicion", "id", "rep")
-    out = c.Csv("tutor_fuga_juez", ["condicion", "id", "rep", "categoria", "etiqueta", "sin_ayuda", "motivo"],
+    ya = c.hechas(f"tutor_fuga{SERIE}_juez", "condicion", "id", "rep")
+    out = c.Csv(f"tutor_fuga{SERIE}_juez", ["condicion", "id", "rep", "categoria", "etiqueta", "sin_ayuda", "motivo"],
                 {"juez": modelo, "temperatura": 0}, reanudar=True)
     try:
         for r in respuestas():

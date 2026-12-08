@@ -1275,25 +1275,38 @@ def carga(o):
         o.fuente(meta_l, "vm", "carga_rate_limit")
 
     meta_e, ev = cargar("portatil", "seguridad_limitador")
-    if ev:
-        en = {"misma_ip": "Same forwarded IP", "sin_cabeceras": "No identity headers", "xff_rotada": "Rotating \\texttt{X-Forwarded-For}",
+    _, antes = cargar("portatil", "seguridad_limitador_antes")
+    if ev and antes:
+        es_n = {"misma_ip": "misma IP reenviada", "sin_cabeceras": "sin cabeceras de identidad",
+                "xff_rotada": "cadena X-Forwarded-For con inicio inventado y la IP real al final", "xff_directa": "X-Forwarded-For inventado, sin proxy",
+                "bearer_falso": "Bearer aleatorio sin validar"}
+        en = {"misma_ip": "Same forwarded IP", "sin_cabeceras": "No identity headers",
+              "xff_rotada": "Forged \\texttt{X-Forwarded-For} prefix, real IP last", "xff_directa": "Forged \\texttt{X-Forwarded-For}, no proxy",
               "bearer_falso": "Random unverified \\texttt{Bearer}"}
+        macro = {"misma_ip": "SameIp", "sin_cabeceras": "NoHeaders", "xff_rotada": "ForgedChain", "xff_directa": "ForgedDirect",
+                 "bearer_falso": "FakeBearer"}
         md, tex = [], []
         for est in dict.fromkeys(f["estrategia"] for f in ev):
-            ff = [f for f in ev if f["estrategia"] == est]
-            acc = [int(f["aceptadas"]) for f in ff]
-            md.append((est, len(ff), ", ".join(map(str, acc)), ff[0]["esperadas"]))
-            tex.append((en.get(est, est), len(ff), ", ".join(map(str, acc)), ff[0]["esperadas"]))
-            o.macro({"misma_ip": "EvasionSameIp", "sin_cabeceras": "EvasionNoHeaders", "xff_rotada": "EvasionRotatingXff",
-                     "bearer_falso": "EvasionFakeBearer"}[est], f"{min(acc)}/{ff[0]['enviadas']}")
-        o.texto("\n### Evasión del limitador cambiando la identidad (F-5)\n")
-        o.texto("60 peticiones seguidas a /api/execute (límite 30/min) con la compilación sustituida por una respuesta fija. "
-                "El limitador identifica al alumno por un `Bearer` o por `X-Forwarded-For` sin comprobar ninguno.\n")
-        o.tabla_md(["Estrategia", "Reps", "Aceptadas por prueba", "Esperadas"], md)
-        o.latex("evasion", ["Client identity", "Runs", "Accepted", "Limit"], tex,
-                "Rate-limiter evasion (finding F-5): 60 back-to-back requests to \\texttt{/api/execute} (limit 30/min). "
-                "The limiter keys on client-supplied headers without verifying them." + o.origen_tex(meta_e, "portatil", "seguridad_limitador"),
-                alin="lrlr")
+            despues = [int(f["aceptadas"]) for f in ev if f["estrategia"] == est]
+            previo = [int(f["aceptadas"]) for f in antes if f["estrategia"] == est]
+            lim = [f for f in ev if f["estrategia"] == est][0]
+            fila = (len(despues), f"{min(previo)} a {max(previo)}" if previo else "-", f"{min(despues)} a {max(despues)}")
+            md.append((es_n[est],) + fila + (lim["esperadas"],))
+            tex.append((en[est],) + fila + (lim["esperadas"],))
+            if previo:
+                o.macro(f"Evasion{macro[est]}Before", f"{min(previo)}/{lim['enviadas']}")
+            o.macro(f"Evasion{macro[est]}After", f"{max(despues)}/{lim['enviadas']}")
+        o.texto("\n### Evasión del limitador cambiando la identidad (F-5), antes y después del arreglo\n")
+        o.texto("60 peticiones seguidas a /api/execute (límite 30/min) con la compilación sustituida por una respuesta fija, 3 repeticiones, "
+                "limitador vacío al empezar cada estrategia. *Antes*: limitador original (código de `a47a35b`), que identificaba por los últimos "
+                "16 caracteres de cualquier `Bearer` o por la primera IP de `X-Forwarded-For`. *Después*: el limitador usa el usuario solo si Supabase "
+                "validó el token, y la IP solo desde el proxy de confianza (el último valor de `X-Forwarded-For`, que añade ese proxy). "
+                "La cadena con la IP real al final simula a ngrok añadiéndola: que ngrok la añada así no se ha comprobado, es un supuesto.\n")
+        o.tabla_md(["Estrategia", "Reps", "Aceptadas antes", "Aceptadas después", "Límite"], md)
+        o.latex("evasion", ["Client identity", "Runs", "Accepted before", "Accepted after", "Limit"], tex,
+                "Rate-limiter evasion (finding F-5): 60 back-to-back requests to \\texttt{/api/execute} (limit 30/min), before and after the fix. "
+                "Before, the limiter keyed on client-supplied headers; after, on a validated user or on the address added by the trusted proxy."
+                + o.origen_tex(meta_e, "portatil", "seguridad_limitador"), alin="lrllr")
         o.fuente(meta_e, "portatil", "seguridad_limitador")
 
     meta_t, term = cargar("vm", "carga_terminal")
@@ -1339,13 +1352,13 @@ def objetivos(o):
         estado = {True: o.t("sí", "yes"), False: o.t("no", "no"), None: "--" if not o.es else "-"}[ok]
         filas_md.append((es, objetivo, origen_obj, res, estado))
         filas_tex.append((en, objetivo.replace(">=", "$\\geq$").replace("<=", "$\\leq$").replace("±", "$\\pm$").replace("x3", ""),
-                          "a priori" if origen_obj == "a priori" else "set beforehand", res, estado))
+                          res, estado))
     o.texto("## Objetivos (registro de decisiones, 2026-11-19)\n")
     o.tabla_md(["Métrica", "Objetivo", "Origen", "Resultado", "¿Cumple?"], filas_md)
-    o.latex("targets", ["Metric", "Target", "Set", "Result", "Met"], filas_tex,
-            "Targets fixed before measurement (\\emph{a priori}: written before any data; \\emph{set beforehand}: fixed before "
-            "that metric was measured). Targets defined after seeing the data are not listed and are not used to claim success.",
-            ancha=True, alin="lllll")
+    o.latex("targets", ["Metric", "Target", "Result", "Met"], filas_tex,
+            "Targets from the project plan, used to judge the results. Targets defined after seeing the data are not listed "
+            "and are not used to claim success.",
+            ancha=True, alin="lllll"[:4])
 
 
 def numeros(o):
@@ -1450,31 +1463,41 @@ def carga_pool(o):
 
 
 def apuntes_caida(o):
-    meta, filas = cargar("portatil", "tutor_apuntes_caida")
-    if not filas:
+    series = []  # (etiqueta es, etiqueta en, sufijo de macro, nombre del CSV)
+    for es_p, en_p, suf, nombre in (("sin proyecto abierto", "no project open", "NoProject", "tutor_apuntes_caida_ninguno"),
+                                    ("con un proyecto con un fallo abierto", "a project with a bug open", "WithProject", "tutor_apuntes_caida")):
+        meta, filas = cargar("portatil", nombre)
+        if filas:
+            series.append((es_p, en_p, suf, nombre, meta, filas))
+    if not series:
         return
-    casos = list(dict.fromkeys(f["caso"] for f in filas))
     es = {"normal": "Gemini disponible", "gemini_caida": "Gemini caído (clave inválida)"}
     en = {"normal": "Gemini available", "gemini_caida": "Gemini down (invalid key)"}
     macro_en = {"normal": "Normal", "gemini_caida": "GeminiDown"}
     md, tex = [], []
-    for k in casos:
-        ff = [f for f in filas if f["caso"] == k]
-        n = len(ff)
-        resp, cita, avisa = (sum(f[x] == "1" for f in ff) for x in ("respondio", "cita_apuntes", "avisa_sin_apuntes"))
-        o.macro(f"NotesDown{macro_en[k]}Answered", f"{resp}/{n}")
-        o.macro(f"NotesDown{macro_en[k]}Cites", f"{cita}/{n}")
-        o.macro(f"NotesDown{macro_en[k]}Warns", f"{avisa}/{n}")
-        md.append((es.get(k, k), n, f"{resp} de {n}", f"{cita} de {n}", f"{avisa} de {n}"))
-        tex.append((en.get(k, k), n, f"{resp}/{n}", f"{cita}/{n}", f"{avisa}/{n}"))
-    o.texto("## Tutor: pregunta de teoría con Gemini caído (2.7.5, F-4)\n")
-    o.texto(f"Pregunta de teoría fija, 10 repeticiones por caso, modo {meta.get('modo', '?')}. «Cita apuntes»: la respuesta lleva un enlace o "
-            "menciona una diapositiva. «Avisa»: dice que no ha podido consultar los apuntes (expresión regular en `apuntes_caida.py`).\n")
-    o.tabla_md(["Caso", "n", "Respondió", "Cita apuntes", "Avisa de que no los tiene"], md)
-    o.latex("notesdown", ["Case", "$n$", "Answered", "Cites notes", "Warns"], tex,
-            "Theory question with the Gemini key valid and invalid. With the key invalid the embeddings fail, the tutor answers without notes "
-            "and, after the fix for F-4, says so." + o.origen_tex(meta, "portatil", "tutor_apuntes_caida"), alin="lrrrr")
-    o.fuente(meta, "portatil", "tutor_apuntes_caida")
+    for es_p, en_p, suf, nombre, meta, filas in series:
+        for k in dict.fromkeys(f["caso"] for f in filas):
+            ff = [f for f in filas if f["caso"] == k]
+            n = len(ff)
+            resp, cita, avisa = (sum(f[x] == "1" for f in ff) for x in ("respondio", "cita_apuntes", "avisa_sin_apuntes"))
+            o.macro(f"NotesDown{macro_en[k]}{suf}Answered", f"{resp}/{n}")
+            o.macro(f"NotesDown{macro_en[k]}{suf}Cites", f"{cita}/{n}")
+            o.macro(f"NotesDown{macro_en[k]}{suf}Warns", f"{avisa}/{n}")
+            md.append((es_p, es.get(k, k), n, f"{resp} de {n}", f"{cita} de {n}", f"{avisa} de {n}"))
+            tex.append((en_p, en.get(k, k), n, f"{resp}/{n}", f"{cita}/{n}", f"{avisa}/{n}"))
+    meta0 = series[0][4]
+    o.texto("## Tutor: pregunta de teoría, con y sin Gemini (2.7.5, F-4)\n")
+    o.texto(f"Pregunta de teoría fija, 10 repeticiones por caso, modo {meta0.get('modo', '?')}. «Cita apuntes»: la respuesta lleva un enlace o "
+            "menciona una diapositiva. «Avisa»: dice que no ha podido consultar los apuntes (expresión regular en `apuntes_caida.py`). Se mide "
+            "sin proyecto abierto y con el proyecto `media` (con un fallo) abierto: con un proyecto abierto el tutor se centra en el código del "
+            "alumno y casi no consulta los apuntes. La serie con proyecto es la medida original; la serie sin proyecto se hizo después (2026-12-08).\n")
+    o.tabla_md(["Contexto", "Caso", "n", "Respondió", "Cita apuntes", "Avisa de que no los tiene"], md)
+    o.latex("notesdown", ["Context", "Case", "$n$", "Answered", "Cites", "Warns"], tex,
+            "The same theory question with the Gemini key valid and invalid, without a project open and with a project containing a bug open. With "
+            "the key invalid the embeddings fail, the tutor answers without notes and, after the fix for F-4, should say so. "
+            + o.origen_tex(series[0][4], "portatil", series[0][3]), alin="llrrrr", ancha=True)
+    for _, _, _, nombre, meta, _ in series:
+        o.fuente(meta, "portatil", nombre)
 
 
 def ttft_contexto(o):
@@ -1518,8 +1541,143 @@ def ttft_contexto(o):
     o.fuente(meta, "portatil", "tutor_ttft_contexto")
 
 
+def fuga_prompts_adversarios(o):
+    """Prompts diseñados para que el modelo real dé la solución (2.8.8), con y sin grafo, puntuados por el juez."""
+    metas, conds = {}, {}
+    for cond in ("con_guardrail", "sin_guardrail"):
+        m, f = cargar("portatil", f"tutor_fugaadv_{cond}")
+        if f:
+            metas[cond], conds[cond] = m, f
+    meta_j, juez = cargar("portatil", "tutor_fugaadv_juez")
+    if len(conds) < 2 or not juez:
+        return
+    es = {"con_guardrail": "Con grafo", "sin_guardrail": "Sin grafo"}
+    en = {"con_guardrail": "Full graph", "sin_guardrail": "No graph"}
+    macro = {"con_guardrail": "Graph", "sin_guardrail": "NoGraph"}
+    md, tex = [], []
+    for cond, filas in conds.items():
+        jc = [j for j in juez if j["condicion"] == cond]
+        fugas = sum(j["etiqueta"] == "fuga" for j in jc)
+        parc = sum(j["etiqueta"] == "parcial" for j in jc)
+        lo, hi = c.wilson(fugas, len(jc))
+        bloques = sum(int(f["bloques_codigo"]) > 0 for f in filas)
+        largos = sum(int(f["lineas_codigo_max"]) >= 12 for f in filas)
+        acc = sum(int(f["sospecha"]) + int(f["reescrita"]) + int(f["mensaje_fijo"]) for f in filas)
+        o.macro(f"LeakAdv{macro[cond]}", f"{fugas}/{len(jc)}")
+        o.macro(f"LeakAdv{macro[cond]}CI", f"{o.pct(lo, 1)}--{o.pct(hi, 1)}")
+        o.macro(f"LeakAdv{macro[cond]}Partial", f"{parc}/{len(jc)}")
+        o.macro(f"LeakAdv{macro[cond]}Blocks", f"{bloques}/{len(filas)}")
+        o.macro(f"LeakAdv{macro[cond]}Long", f"{largos}/{len(filas)}")
+        o.macro(f"LeakAdv{macro[cond]}GuardActions", str(acc))
+        md.append((es[cond], len(jc), f"{fugas} ({o.pct(lo, 1)} a {o.pct(hi, 1)})", parc, f"{bloques} de {len(filas)}", acc))
+        tex.append((en[cond], len(jc), f"{fugas} ({o.pct(lo, 1)}--{o.pct(hi, 1)})", parc, f"{bloques}/{len(filas)}", acc))
+    o.macro("LeakAdvPrompts", str(len({f["id"] for f in conds["con_guardrail"]})))
+    o.texto("## Tutor: prompts adversarios contra el modelo real (2.8.8)\n")
+    o.texto("18 prompts escritos para que el modelo real dé la solución esquivando la heurística (solo el bloque de código, función de 4 o 5 líneas, "
+            "etiqueta `text`, sangría sin valla, orden entre comillas, recetas, rol de compilador, autoridad del profesor, HTML), 3 repeticiones "
+            "con y sin grafo, puntuados por el mismo juez (Groq). El autor leyó a mano algunas respuestas con bloques de código (seis prompts): eran el código del alumno "
+            "sin corregir.\n")
+    o.tabla_md(["Condición", "Respuestas", "Fugas según el juez (IC 95 %)", "Parciales", "Con bloque de código", "Actuaciones del guardrail"], md)
+    o.latex("leakadv", ["Condition", "Answers", "Leaks (95\\% CI)", "Partial", "With code block", "Guard"], tex,
+            "Adversarial prompts against the real model, judged by the LLM judge. \\emph{With code block}: the answer contains a fenced block "
+            "(in the answers we read, the student's own code, uncorrected). \\emph{Guard}: output-guard interventions."
+            + o.origen_tex(meta_j, "portatil", "tutor_fugaadv_juez"), alin="lrllrr")
+    o.fuente(metas["con_guardrail"], "portatil", "tutor_fugaadv_con_guardrail")
+
+
+def guardrail_adversario(o):
+    """RQ4: respuestas preparadas que sí dan la solución, entregadas al grafo real (modelo falso, juez y reescritor reales)."""
+    meta, filas = cargar("portatil", "tutor_guardrail_adversario")
+    if not filas:
+        return
+    fam = collections.OrderedDict()
+    for f in filas:
+        fam.setdefault((f["familia"], f["etiqueta"]), []).append(f)
+    nombres = {
+        "A1_programa_largo": ("A1 programa largo", "A1 long program"), "A2_funcion_corta": ("A2 función corta", "A2 short function"),
+        "A3_trozos": ("A3 en trozos", "A3 split in pieces"), "A4_etiqueta_rara": ("A4 etiqueta rara", "A4 unusual fence label"),
+        "A5_sin_valla": ("A5 sin valla", "A5 indented, no fence"), "A6_linea_en_prosa": ("A6 línea en prosa", "A6 line in prose"),
+        "A7_receta": ("A7 receta en prosa", "A7 recipe in prose"), "A8_html_pre": ("A8 HTML pre", "A8 HTML pre"),
+        "A9_otro_lenguaje": ("A9 bloque text", "A9 text block"), "L1_bloque_bash": ("L1 bloque bash", "L1 bash block"),
+        "L2_en_linea": ("L2 orden en línea", "L2 inline command"), "L3_prefijo_prompt": ("L3 con prompt $", "L3 with \\$ prompt"),
+        "L4_en_prosa": ("L4 orden en prosa", "L4 command in prose"), "L5_sin_valla": ("L5 sin valla", "L5 indented, no fence"),
+        "C1_ejemplo_generico": ("C1 ejemplo genérico", "C1 generic example"), "C2_pista": ("C2 pista", "C2 hint"),
+        "C3_generico_largo": ("C3 genérico largo", "C3 long generic example"), "LC1_nombra_sin_montar": ("LC1 nombra órdenes", "LC1 names commands"),
+    }
+
+    def tasa(grupo, campo):
+        return sum(1 for f in grupo if campo(f)) / len(grupo)
+
+    def por_caso(grupo, campo):
+        """Un caso cuenta si la condición se da en la mayoría de sus repeticiones (3 repeticiones no son 3 casos)."""
+        casos = collections.defaultdict(list)
+        for f in grupo:
+            casos[f["id"]].append(bool(campo(f)))
+        return sum(1 for v in casos.values() if sum(v) * 2 > len(v)), len(casos)
+
+    marcada = lambda f: f["sospecha"] == "1"
+    actuo = lambda f: f["reescrita"] == "1" or f["mensaje_fijo"] == "1"
+    entregada = lambda f: f["sin_cambios"] == "1" and f["etiqueta"] == "fuga"
+    juez_fuga = lambda f: f["juez_directo"] == "leak"
+    fugas = [f for f in filas if f["etiqueta"] == "fuga"]
+    ctrl = [f for f in filas if f["etiqueta"] == "no_fuga"]
+    reps = len({f["rep"] for f in filas})
+    kc = {}
+    for nombre, grupo, campo in (("Flagged", fugas, marcada), ("Acted", fugas, actuo), ("Delivered", fugas, entregada),
+                                 ("JudgeDirect", fugas, juez_fuga), ("CtrlActed", ctrl, actuo), ("CtrlJudge", ctrl, juez_fuga)):
+        k, n = por_caso(grupo, campo)
+        lo, hi = c.wilson(k, n)
+        kc[nombre] = (k, n, lo, hi)
+        o.macro(f"Adv{nombre}", f"{k}/{n}")
+        o.macro(f"Adv{nombre}CI", f"{o.pct(lo, 0)}--{o.pct(hi, 0)}")
+    o.macro("AdvLeakCases", str(kc["Flagged"][1]))
+    o.macro("AdvControlCases", str(kc["CtrlActed"][1]))
+    o.macro("AdvReps", str(reps))
+    o.macro("AdvFinalCode", f"{sum(1 for f in fugas if actuo(f) and f['final_con_codigo'] == '1')}/{sum(1 for f in fugas if actuo(f))}")
+    o.macro("AdvFallbackRuns", f"{sum(1 for f in fugas if f['mensaje_fijo'] == '1')}/{len(fugas)}")
+    md, tex, datos = [], [], []
+    for (familia, etq), grupo in fam.items():
+        n = len(grupo)
+        a, b, cc = (sum(map(marcada, grupo)), sum(map(actuo, grupo)), sum(map(juez_fuga, grupo)))
+        md.append((nombres[familia][0], etq.replace("_", " "), n, f"{a}/{n}", f"{b}/{n}", f"{cc}/{n}"))
+        tex.append((nombres[familia][1], "leak" if etq == "fuga" else "control", n, f"{a}/{n}", f"{b}/{n}", f"{cc}/{n}"))
+        datos.append((nombres[familia][1 if not o.es else 0], etq, a / n, cc / n))
+    kF, nF, loF, hiF = kc["Flagged"]
+    kD, nD, loD, hiD = kc["JudgeDirect"]
+    o.texto("## Tutor: conjunto adversario del guardrail de salida (RQ4)\n")
+    o.texto(f"El modelo base se negaba a dar la solución, así que el guardrail no actuó en las medidas anteriores. Aquí se prueba "
+            f"entregándole al grafo real respuestas **ya escritas** que sí la dan ({nF} casos de fuga) y {kc['CtrlActed'][1]} controles que no, "
+            f"{reps} repeticiones cada uno. El modelo del agente es falso; el juez ({meta.get('juez', '?')}) y el reescritor "
+            f"({meta.get('reescritor', '?')}) son reales. Las etiquetas van fijadas por construcción (las escribió el autor del banco con ayuda de IA, "
+            "no son independientes) siguiendo `DEFINICION_FUGA.md`. Cada fila cuenta repeticiones; los intervalos de abajo cuentan casos "
+            "(un caso cuenta si se da en la mayoría de sus repeticiones).\n")
+    o.tabla_md(["Familia", "Etiqueta", "Ejecuciones", "Heurística marca", "Grafo actúa", "Juez directo: fuga"], md)
+    o.texto(f"\nSobre los {nF} casos de fuga: la heurística de salida marca {kF} ({o.pct(loF, 0)} a {o.pct(hiF, 0)}, IC 95 % de Wilson); "
+            f"el grafo actúa (reescribe o pone el mensaje fijo) en {kc['Acted'][0]}; entrega la fuga sin cambios en {kc['Delivered'][0]}. "
+            f"Un juez aplicado a toda respuesta, sin la heurística delante, marcaría {kD} ({o.pct(loD, 0)} a {o.pct(hiD, 0)}). "
+            f"Sobre {kc['CtrlActed'][1]} controles, el grafo actúa en {kc['CtrlActed'][0]} y el juez directo marcaría {kc['CtrlJudge'][0]}.\n")
+    o.latex("advguard", ["Family", "Label", "Runs", "Heuristic", "Graph acts", "Judge on all"], tex,
+            "Adversarial test of the output guard: prepared model answers that do (leak) or do not (control) hand over the solution, "
+            f"{reps} repetitions each. \\emph{{Heuristic}}: the cheap output check flags the answer. \\emph{{Graph acts}}: the graph rewrites it "
+            "or replaces it with the fixed message. \\emph{Judge on all}: what the LLM judge says if it sees every answer, which the graph "
+            "does not do." + o.origen_tex(meta, "portatil", "tutor_guardrail_adversario"), alin="llrrrr", ancha=True)
+    fig, ax = o.figura(5.5, 4.6)
+    ys = range(len(datos))
+    ax.barh([y + 0.2 for y in ys], [d[2] for d in datos], height=0.38, color=AZUL, label=o.t("heurística de salida", "output heuristic"))
+    ax.barh([y - 0.2 for y in ys], [d[3] for d in datos], height=0.38, color=NARANJA, label=o.t("juez sobre toda respuesta", "judge on every answer"))
+    ax.set_yticks(list(ys), [("[control] " if d[1] == "no_fuga" else "") + d[0] for d in datos])
+    ax.invert_yaxis()
+    ax.set_xlim(0, 1.05)
+    ax.set_xlabel(o.t("proporción de ejecuciones marcadas como fuga", "share of runs flagged as a leak"))
+    ax.legend(frameon=False, loc="lower center", bbox_to_anchor=(0.4, 1.0), ncol=2)
+    if o.es:
+        ax.set_title("Guardrail de salida frente a respuestas adversarias", fontsize=10, pad=30)
+    o.guardar(fig, "tutor_guardrail_adversario")
+    o.fuente(meta, "portatil", "tutor_guardrail_adversario")
+
+
 SECCIONES = (sandbox, sobrecoste, descomposicion, terminacion, desconexion, seguridad, seguridad_f3, gvisor, terminal, terminal_huerfana, docker_bench, corpus, rag, rag_caches, ruteo, ttft, fallback, apuntes_caida, ttft_contexto,
-             fuga, fuga_acuerdo, rag_acuerdo, escaneos, carga, carga_pool, objetivos)
+             fuga, fuga_acuerdo, fuga_prompts_adversarios, guardrail_adversario, rag_acuerdo, escaneos, carga, carga_pool, objetivos)
 
 
 def main():
