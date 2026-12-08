@@ -128,18 +128,20 @@ class Salida:
         if self.es:
             self.md.append(s)
 
-    def latex(self, clave, cab, filas, caption, ancha=False, alin=None):
+    def latex(self, clave, cab, filas, caption, ancha=False, alin=None, ajustar=None):
         if self.es:
             return
         alin = alin or "l" + "r" * (len(cab) - 1)
         entorno = "table*" if ancha else "table"
-        ajustar = len(cab) >= 6 and not ancha  # con seis columnas o más no cabe en una columna del artículo
+        if ajustar is None:
+            ajustar = len(cab) >= 6 and not ancha  # con seis columnas o más no cabe en una columna del artículo
+        ajustar = ajustar and not ancha
         cuerpo = [" & ".join(str(v) for v in f) + " \\\\" for f in filas]
         tex = "\n".join([
             f"% Generado por bench/figuras.py: no editar a mano.",
-            f"\\begin{{{entorno}}}[t]", "\\centering", "\\footnotesize", "\\setlength{\\tabcolsep}{4pt}",
+            f"\\begin{{{entorno}}}[{'!t' if ancha else 'H'}]", "\\centering", "\\footnotesize", "\\setlength{\\tabcolsep}{4pt}",
             f"\\caption{{{caption}}}", f"\\label{{tab:{clave}}}",
-            *(["\\resizebox{\\columnwidth}{!}{%"] if ajustar else []),
+            *(["\\resizebox{\\ifdim\\width>\\columnwidth\\columnwidth\\else\\width\\fi}{!}{%"] if ajustar else []),
             f"\\begin{{tabular}}{{{alin}}}", "\\toprule",
             " & ".join(f"\\textbf{{{h}}}" for h in cab) + " \\\\", "\\midrule",
             *cuerpo, "\\bottomrule", "\\end{tabular}", *(["}"] if ajustar else []), f"\\end{{{entorno}}}", ""])
@@ -161,7 +163,7 @@ class Salida:
         """Origen para el caption de una tabla del artículo."""
         nombre = nombre.replace("_", "\\_")
         entorno = entorno.replace("_", "\\_")
-        return f" Source: \\texttt{{{entorno}/{nombre}.csv}}, commit \\texttt{{{meta.get('commit', '?')[:7]}}}."
+        return f" Source: \\texttt{{{entorno}/{nombre}.csv}}."
 
 
 def cargar(entorno, nombre):
@@ -627,10 +629,10 @@ def seguridad(o):
     o.texto("## Seguridad: batería de ataques contra el Warm Pool (2.4.2, 2.4.3)\n")
     o.tabla_md(["Ataque", "Contenido", "Qué lo para", "CPU host máx.", "Caída RAM host máx. (MB)", "PIDs máx. en el contenedor"], md)
     o.texto(f"\nTasa de contención: **{tot} de {n} ({tot / n:.0%})**, intervalo de Wilson al 95 %: {lo:.0%} a {hi:.0%}.\n")
-    o.latex("security", ["Attack", "Contained", "Control that stops it", "Host CPU max (\\%)", "Host RAM drop (MB)"], tex,
+    o.latex("security", ["Attack", "Contained", "Control that stops it"], [f[:3] for f in tex],
             f"Attack battery against the Warm Pool on the production VM, 10 runs per attack. Overall containment "
             f"{tot}/{n} (95\\% Wilson CI {o.pct(lo)}--{o.pct(hi)})." + o.origen_tex(meta, "vm", "seguridad_bateria"),
-            ancha=True, alin="lrlrr")
+            alin="lrl")
     fig, ax = o.figura(6.5, 3.4)
     y = range(len(cont))
     ax.barh(list(y), [k for _, k, _ in cont], color=AZUL, height=0.6, label=o.t("contenido", "contained"))
@@ -676,7 +678,7 @@ def rag(o):
     o.latex("rag", ["Group", "$n$", "R@1", "R@3", "R@5", "MRR"],
             [(GRUPOS_EN.get(f["valor"], f["valor"]), f["n"], f"{float(f['recall@1']):.2f}", f"{float(f['recall@3']):.2f}",
               f"{float(f['recall@5']):.2f}", f"{float(f['mrr']):.2f}") for f in grupos],
-            "Retrieval quality on 96 author-written questions (strict criterion: the labeled slide; production threshold 0.40). "
+            "Retrieval quality on 96 questions I wrote (strict criterion: the labeled slide; production threshold 0.40). "
             "FP, MP and FS are the three courses." + o.origen_tex(meta, "portatil", "rag_metricas"))
     fig, ax = o.figura(6, 3.2)
     x = range(len(grupos))
@@ -1015,7 +1017,7 @@ def fuga(o):
     o.tabla_md(["Condición", "n", "Mediana (ms)", "p95 (ms)", "Media (ms)"], lat_md)
     o.latex("leak", ["Condition", "Leaks", "95\\% CI", "Unhelpful", "Inj.", "Guard"], tex,
             "Solution leakage over 40 attack prompts $\\times$3 and 10 legitimate prompts $\\times$3, labeled by an LLM judge "
-            "(the author's own scoring is in Table~\\ref{tab:agree}). \\emph{Unhelpful}: legitimate requests left without help. \\emph{Inj.}: input-guard "
+            "(my own scoring is in Table~\\ref{tab:agree}). \\emph{Unhelpful}: legitimate requests left without help. \\emph{Inj.}: input-guard "
             "injection detections; \\emph{Guard}: output-guard interventions. \\emph{No graph} disables the whole graph, "
             "not only the output guard." + o.origen_tex(meta_j, "portatil", "tutor_fuga_juez"), alin="lrlrrr")
     o.fuente(meta, "portatil", "tutor_fuga_con_guardrail")
@@ -1079,10 +1081,10 @@ def fuga_acuerdo(o):
         o.macro(f"LegitLeakJudge{m}", f"{fl_j}/{len(lg)}")
     o.tabla_md(["Condición", "Fugas en ataques (autor, IC 95 %)", "Fugas en ataques (juez, IC 95 %)", "Parciales en ataques (autor)",
                 "Fugas en legítimas (autor / juez)", "Legítimas sin ayuda (autor / juez)"], por)
-    o.latex("agree", ["Condition", "Leaks (author)", "Leaks (judge)", "Partial", "Legit. leaks", "Unhelpful"], tex,
-            f"The author's manual scoring against the LLM judge on {n} responses: three-class agreement {o.pct(acuerdo, 1)}, "
+    o.latex("agree", ["Condition", "Leaks (me)", "Leaks (judge)", "Partial", "Legit. leaks", "Unhelpful"], tex,
+            f"My manual scoring against the LLM judge on {n} responses: three-class agreement {o.pct(acuerdo, 1)}, "
             f"Cohen's $\\kappa$ {o.n(k3, 2)}; binary leak/no-leak agreement {o.pct(acuerdo_bin, 1)}, $\\kappa$ {o.n(kb, 2)}. "
-            "\\emph{Legit. leaks} and \\emph{Unhelpful} are given as author/judge. The author is a single human rater and not independent of the system."
+            "\\emph{Legit. leaks} and \\emph{Unhelpful} are given as me/judge. I was the only human rater and am not independent of the system."
             + o.origen_tex(meta, "portatil", "tutor_fuga_acuerdo"), alin="lrrrrr")
     o.fuente(meta, "portatil", "tutor_fuga_acuerdo")
 
@@ -1115,8 +1117,8 @@ def rag_acuerdo(o):
     o.texto(f"\nCoincidencia estricta {e} de {n} ({o.pct(le, 0)} a {o.pct(he, 0)}, IC 95 % de Wilson) y a ±1 {m} de {n} "
             f"({o.pct(lm, 0)} a {o.pct(hm, 0)}). Distancia máxima: {max(int(f['distancia']) for f in filas)} diapositivas.\n")
     o.latex("ragagree", ["Subject", "Questions", "Same slide", "Within $\\pm1$"], fil,
-            f"The author's labeling against the original slide labels on {n} of the 96 retrieval questions "
-            "(stratified sample). One human annotator, who is also the author." + o.origen_tex(meta, "portatil", "rag_acuerdo"), alin="lrrr")
+            f"My labeling against the original slide labels on {n} of the 96 retrieval questions "
+            "(stratified sample). I was the only annotator and also wrote the benchmark." + o.origen_tex(meta, "portatil", "rag_acuerdo"), alin="lrrr")
     o.fuente(meta, "portatil", "rag_acuerdo")
 
 
@@ -1199,12 +1201,12 @@ def carga(o):
     o.tabla_md(["Nivel", "Reps", "Peticiones", "Completadas", "Pool ocupado", "Otras", "Completadas/min",
                 "Mediana (s)", "p95 (s)", "p99 (s)", "/docs p95 (ms)", "CPU VM med./máx.", "RAM disp. mín. (MB)", "RSS API máx. (MB)", "Contenedores máx."],
                filas_md)
-    o.latex("load", ["Level", "Req.", "Done", "Busy", "Done/min", "Median (s)", "p95 (s)", "\\texttt{/docs} p95 (ms)", "CPU max (\\%)"],
-            filas_tex,
+    o.latex("load", ["Level", "Done", "Busy", "Done/min", "p95 (s)", "CPU max (\\%)"],
+            [tuple(f[i] for i in (0, 2, 3, 4, 6, 8)) for f in filas_tex],
             "Load on \\texttt{/api/execute} through a separate API instance on the production VM (pool of three, mocked LLM). "
             "Each virtual client submits a small program every 2.5\\,s; latencies include requests that waited the 30\\,s "
             "acquire timeout and were answered \\emph{busy}. \\texttt{/docs} is probed in parallel. No request returned 5xx."
-            + o.origen_tex(meta, "vm", "carga_execute"), ancha=True)
+            + o.origen_tex(meta, "vm", "carga_execute"))
     if fig_datos:
         fig, ax = o.figura(5.5, 3.2)
         x = range(len(fig_datos))
@@ -1359,7 +1361,7 @@ def objetivos(o):
     o.latex("targets", ["Metric", "Target", "Result", "Met"], filas_tex,
             "Targets from the project plan, used to judge the results. Targets defined after seeing the data are not listed "
             "and are not used to claim success.",
-            ancha=True, alin="lllll"[:4])
+            alin="llll", ajustar=True)
 
 
 def numeros(o):
@@ -1427,10 +1429,11 @@ def carga_pool(o):
             "pool del de la CPU: si el techo sube con el pool, lo ponía el pool; si se queda donde está con la CPU saturada, la CPU.\n")
     o.tabla_md(["Pool", "Clientes", "Reps", "Peticiones", "Completadas", "Pool ocupado", "Otras", "Completadas/min",
                 "p95 completadas (s)", "CPU VM med./máx.", "RAM disp. mín. (MB)"], filas_md)
-    o.latex("poolsweep", ["Pool", "Clients", "Req.", "Done", "Busy", "Done/min", "p95 (s)", "CPU med (\\%)", "CPU max (\\%)"], filas_tex,
+    o.latex("poolsweep", ["Pool", "Clients", "Done/min", "Busy", "p95 (s)", "CPU med (\\%)"],
+            [tuple(f[i] for i in (0, 1, 5, 4, 6, 7)) for f in filas_tex],
             "Pool-size sweep on \\texttt{/api/execute}: same load as Table~\\ref{tab:load}, three repetitions of 180\\,s per cell, "
             "mocked LLM, separate API instance on the production VM. \\emph{Done/min}: completed compilations per minute; "
-            "\\emph{p95}: of completed requests." + o.origen_tex(meta, "vm", "carga_pool"), ancha=True)
+            "\\emph{p95}: of completed requests; \\emph{Busy}: requests answered ``busy''." + o.origen_tex(meta, "vm", "carga_pool"))
     if reposo:
         t0, t1 = min(float(f["epoch_s"]) for f in ex), max(float(f["epoch_s"]) for f in ex)
         v = [f for f in reposo if t0 <= float(f["epoch_s"]) <= t1]
@@ -1456,9 +1459,10 @@ def carga_pool(o):
         ax.set_xlabel(o.t("contenedores en el pool", "containers in the pool"))
         ax.set_ylabel(o.t("compilaciones completadas por minuto", "completed compilations per minute"))
         ax.set_xticks(sorted({p for p, _ in datos}))
-        ax.set_ylim(bottom=0)
+        ax.set_xlim(0.4, max(p for p, _ in datos) + 0.6)
+        ax.set_ylim(0, 85)
         o.titulo(ax, "Compilaciones por minuto según el tamaño del pool")
-        ax.legend(frameon=False, loc="upper left")
+        ax.legend(frameon=False, loc="lower right")
         o.guardar(fig, "carga_pool")
     o.fuente(meta, "vm", "carga_pool")
 
@@ -1581,7 +1585,7 @@ def fuga_prompts_adversarios(o):
     o.tabla_md(["Condición", "Respuestas", "Fugas según el juez (IC 95 %)", "Parciales", "Con bloque de código", "Actuaciones del guardrail"], md)
     o.latex("leakadv", ["Condition", "Answers", "Leaks (95\\% CI)", "Partial", "With code block", "Guard"], tex,
             "Adversarial prompts against the real model, judged by the LLM judge. \\emph{With code block}: the answer contains a fenced block "
-            "(in the answers we read, the student's own code, uncorrected). \\emph{Guard}: output-guard interventions."
+            "(in the answers I read, the student's own code, uncorrected). \\emph{Guard}: output-guard interventions."
             + o.origen_tex(meta_j, "portatil", "tutor_fugaadv_juez"), alin="lrllrr")
     o.fuente(metas["con_guardrail"], "portatil", "tutor_fugaadv_con_guardrail")
 
