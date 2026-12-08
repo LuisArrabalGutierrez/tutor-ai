@@ -4,7 +4,7 @@ IDE web asistido por un tutor de IA socrático para alumnos de la Universidad de
 
 El tutor no da la solución: guía con pistas y preguntas, fundamenta la teoría en los apuntes oficiales (RAG con citas a la diapositiva exacta) y perfila en segundo plano las fortalezas y carencias del alumno. El código se compila y ejecuta en contenedores Docker aislados.
 
-La evaluación técnica (latencia, aislamiento, carga, recuperación y fuga de solución) está medida en [`bench/`](bench/) y descrita en un informe técnico (enlace al DOI cuando se publique).
+La evaluación técnica (latencia, aislamiento, carga, recuperación y fuga de solución) está medida en [`bench/`](bench/) y descrita en un informe técnico ([10.5281/zenodo.24987062](https://doi.org/10.5281/zenodo.24987062); el código de la versión descrita está archivado en [10.5281/zenodo.24987007](https://doi.org/10.5281/zenodo.24987007)).
 
 ---
 

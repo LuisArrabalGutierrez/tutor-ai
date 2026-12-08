@@ -6,6 +6,7 @@ authors:
     given-names: "Luis"
     orcid: "https://orcid.org/0009-0004-8690-1009"
 license: MIT
+doi: "10.5281/zenodo.24987007"
 repository-code: "https://github.com/LuisArrabalGutierrez/tutor-ai"
 type: software
 keywords:
@@ -14,3 +15,14 @@ keywords:
   - Docker
   - retrieval-augmented generation
   - guardrails
+preferred-citation:
+  type: report
+  title: "Isolation versus Interactive Latency: Evaluating a Warm-Pool Docker Sandbox for an LLM Programming Tutor"
+  authors:
+    - family-names: "Arrabal Gutiérrez"
+      given-names: "Luis"
+      orcid: "https://orcid.org/0009-0004-8690-1009"
+  year: 2026
+  publisher:
+    name: "Zenodo"
+  doi: "10.5281/zenodo.24987062"
